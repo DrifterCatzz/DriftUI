@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.22
+-- ELGATO UI LIBRARY - V5.23
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -8632,6 +8632,18 @@ function LV.BuildSearchWindow(topBox: TextBox)
 		end
 	end
 
+	-- Ctrl + F: opens the search window, or goes back to its search bar, with the text selected so typing replaces it
+	LV.SearchWindowBox = winBox
+	function LV.FocusSearch()
+		LV.OpenSearchWindow(nil)
+		task.delay(0.1, function()
+			if isOpen and winBox:IsFocused() then
+				winBox.CursorPosition = #winBox.Text + 1
+				winBox.SelectionStart = 1
+			end
+		end)
+	end
+
 	function LV.RefreshSearchResults(queryText: string)
 		if type(queryText) == "string" and queryText ~= "" then
 			LV.OpenSearchWindow(queryText)
@@ -8715,6 +8727,33 @@ if SearchBox then
 			LV.OpenSearchWindow(activeSearchBox.Text)
 		end
 	end)
+
+	-- Ctrl + F (Cmd + F on Mac) opens the search window. It does nothing while the window is hidden, while a key is
+	-- being chosen, while another window is on top, or while typing in a text box that is not the search bar.
+	LV.TrackConn(UserInputService.InputBegan:Connect(function(inp: InputObject)
+		if inp.KeyCode ~= Enum.KeyCode.F or LV.KeybindCaptureActive or LV.isHidden then
+			return
+		end
+		local ctrlDown = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
+			or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
+			or UserInputService:IsKeyDown(Enum.KeyCode.LeftMeta)
+			or UserInputService:IsKeyDown(Enum.KeyCode.RightMeta)
+		if not ctrlDown then
+			return
+		end
+		if
+			(PickerBackdrop and PickerBackdrop.Visible)
+			or (ConfirmOverlay and ConfirmOverlay.Visible)
+			or (PopupOverlay and PopupOverlay.Visible)
+		then
+			return
+		end
+		local focused = UserInputService:GetFocusedTextBox()
+		if focused and focused ~= activeSearchBox and focused ~= LV.SearchWindowBox then
+			return
+		end
+		LV.FocusSearch()
+	end))
 end
 
 LV.draggingState = { value = false }
