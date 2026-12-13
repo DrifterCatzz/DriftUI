@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.19
+-- ELGATO UI LIBRARY - V5.22
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -97,6 +97,30 @@ KeyEmpty = "Type your key first",
 KeyNoLink = "No link was set for this key",
 KeyLinkCopied = "Link copied to the clipboard",
 KeyServerError = "Could not reach the key server",
+WinWatermark = "Watermark",
+WinWatermarkDesc = "Shows the name, FPS, ping and time in a corner of the screen",
+WinKeybindList = "Keybind list",
+WinKeybindListDesc = "Shows the toggles that are on, with their keys",
+KeybindListTitle = "Active",
+ExportConfig = "Export config",
+ExportPickLabel = "Config to copy",
+CopyConfig = "Copy config",
+CopyConfigDesc = "Copies the settings of the selected config as Lua code",
+ErrorExportConfig = "Could not export",
+ConfigReadFailed = "That config could not be read",
+ConfigExported = "Config copied",
+ConfigExportedContent = "Paste it in Import config. It only works in a script that uses the same folder",
+ConfigExportNoClipboard = "The clipboard is not available here: copy the code from the window that opened",
+CloseBtn = "Close",
+ImportConfig = "Import config",
+ImportConfigDesc = "Opens a notepad where you paste the config code",
+UseThisConfig = "Use this config",
+NotepadPlaceholder = "-- Paste the config code here",
+NotCompatible = "Not compatible here.",
+ImportEmpty = "Paste a config code first",
+ImportBadCode = "That is not a valid config code",
+ConfigApplied = "Config applied",
+ConfigAppliedContent = "Every element now has the values of the copied config",
 SaveSelectedConfig = "Guardar config seleccionada",
 LoadSelectedConfig = "Cargar config seleccionada",
 DeleteSelectedConfig = "Eliminar config seleccionada",
@@ -311,6 +335,30 @@ KeyEmpty = "Type your key first",
 KeyNoLink = "No link was set for this key",
 KeyLinkCopied = "Link copied to the clipboard",
 KeyServerError = "Could not reach the key server",
+WinWatermark = "Watermark",
+WinWatermarkDesc = "Shows the name, FPS, ping and time in a corner of the screen",
+WinKeybindList = "Keybind list",
+WinKeybindListDesc = "Shows the toggles that are on, with their keys",
+KeybindListTitle = "Active",
+ExportConfig = "Export config",
+ExportPickLabel = "Config to copy",
+CopyConfig = "Copy config",
+CopyConfigDesc = "Copies the settings of the selected config as Lua code",
+ErrorExportConfig = "Could not export",
+ConfigReadFailed = "That config could not be read",
+ConfigExported = "Config copied",
+ConfigExportedContent = "Paste it in Import config. It only works in a script that uses the same folder",
+ConfigExportNoClipboard = "The clipboard is not available here: copy the code from the window that opened",
+CloseBtn = "Close",
+ImportConfig = "Import config",
+ImportConfigDesc = "Opens a notepad where you paste the config code",
+UseThisConfig = "Use this config",
+NotepadPlaceholder = "-- Paste the config code here",
+NotCompatible = "Not compatible here.",
+ImportEmpty = "Paste a config code first",
+ImportBadCode = "That is not a valid config code",
+ConfigApplied = "Config applied",
+ConfigAppliedContent = "Every element now has the values of the copied config",
 SaveSelectedConfig = "Save selected config",
 LoadSelectedConfig = "Load selected config",
 DeleteSelectedConfig = "Delete selected config",
@@ -2797,6 +2845,12 @@ function ElGatoLib:CreateKeySystem(KeyConfig: any): boolean
 	local closed = false
 	local busy = false
 	local dragConn: RBXScriptConnection? = nil
+	local softConn: RBXScriptConnection? = nil
+	-- SoftDrag (same feel as the main window): the drag only moves the target, the window eases toward it every frame
+	local SOFT_SPEED = 8.5
+	local targetPos: UDim2 = Card.Position
+	local curPos: UDim2 = Card.Position
+	local shakeX = 0
 
 	local function Close(value: boolean)
 		if closed then
@@ -2807,6 +2861,9 @@ function ElGatoLib:CreateKeySystem(KeyConfig: any): boolean
 		if dragConn then
 			dragConn:Disconnect()
 		end
+		if softConn then
+			softConn:Disconnect()
+		end
 		Tween(Card, 0.22, { GroupTransparency = 1 })
 		Tween(cardScale, 0.22, { Scale = 0.96 })
 		Tween(Backdrop, 0.25, { BackgroundTransparency = 1 })
@@ -2815,12 +2872,13 @@ function ElGatoLib:CreateKeySystem(KeyConfig: any): boolean
 		end)
 	end
 
+	-- the shake is an offset added on top of the soft position, so it never fights the drag
 	local function Shake()
-		local base = Card.Position
 		for _, dx in ipairs({ -9, 9, -6, 6, -3, 3, 0 }) do
-			Tween(Card, 0.045, { Position = UDim2.new(base.X.Scale, base.X.Offset + dx, base.Y.Scale, base.Y.Offset) })
+			shakeX = dx
 			task.wait(0.045)
 		end
+		shakeX = 0
 	end
 
 	local function Submit()
@@ -2895,16 +2953,17 @@ function ElGatoLib:CreateKeySystem(KeyConfig: any): boolean
 		SetStatus(copied and T("KeyLinkCopied") or getKeyLink, copied and accent or MUTED)
 	end)
 
-	-- Drag the window from its header
+	-- Drag the window from its header (SoftDrag: the window glides toward the cursor)
 	do
 		local dragging = false
 		local dragStart = Vector2.zero
-		local startPos = Card.Position
+		local startPos = curPos
 		Header.InputBegan:Connect(function(input: InputObject)
 			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 				dragging = true
 				dragStart = Vector2.new(input.Position.X, input.Position.Y)
-				startPos = Card.Position
+				startPos = curPos
+				targetPos = curPos
 				input.Changed:Connect(function()
 					if input.UserInputState == Enum.UserInputState.End then
 						dragging = false
@@ -2915,8 +2974,13 @@ function ElGatoLib:CreateKeySystem(KeyConfig: any): boolean
 		dragConn = UserInputService.InputChanged:Connect(function(input: InputObject)
 			if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
 				local d = Vector2.new(input.Position.X, input.Position.Y) - dragStart
-				Card.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+				targetPos = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
 			end
+		end)
+		softConn = RunService.RenderStepped:Connect(function(dt: number)
+			local alpha = math.clamp(1 - math.exp(-SOFT_SPEED * dt), 0, 1)
+			curPos = curPos:Lerp(targetPos, alpha)
+			Card.Position = UDim2.new(curPos.X.Scale, curPos.X.Offset + shakeX, curPos.Y.Scale, curPos.Y.Offset)
 		end)
 	end
 
@@ -11220,11 +11284,24 @@ do
 	end
 end
 
+-- Notification types: Window:Notify({ Type = "success" | "warning" | "error" | "info", ... }). A type gives the
+-- notification its own title, icon and color (a colored edge, icon and duration bar). Title, Icon and Color still
+-- override it, and Sound = "rbxassetid://..." plays a sound when it shows. Shortcuts:
+-- Window:NotifySuccess(title, content, duration), NotifyWarning, NotifyError and NotifyInfo.
+LV.NotifTypes = {
+	success = { Title = "Success", Icon = "check", Color = Color3.fromRGB(96, 214, 140) },
+	warning = { Title = "Warning", Icon = "alert-triangle", Color = Color3.fromRGB(255, 196, 82) },
+	error = { Title = "Error", Icon = "x", Color = Color3.fromRGB(255, 104, 112) },
+	info = { Title = "Info", Icon = "info", Color = Color3.fromRGB(110, 160, 255) },
+}
+
 function WindowFunctions:Notify(NotifConfig: any)
 	NotifConfig = typeof(NotifConfig) == "table" and NotifConfig or {}
-	local nTitle = tostring(NotifConfig.Title or "Notificación")
+	local typeInfo = LV.NotifTypes[string.lower(tostring(NotifConfig.Type or ""))]
+	local nTitle = tostring(NotifConfig.Title or (typeInfo and typeInfo.Title) or "Notification")
 	local nContent = tostring(NotifConfig.Content or "")
-	local nIcon = NotifConfig.Icon or ""
+	local nIcon = NotifConfig.Icon or (typeInfo and typeInfo.Icon) or ""
+	local accentColor: Color3? = typeof(NotifConfig.Color) == "Color3" and NotifConfig.Color or (typeInfo and typeInfo.Color) or nil
 	local duration = tonumber(NotifConfig.Duration) or 3.5
 
 	-- The duration bar lives inside the card, below the content.
@@ -11256,10 +11333,33 @@ function WindowFunctions:Notify(NotifConfig: any)
 	corner.Parent = card
 
 	local stroke = Instance.new("UIStroke")
-	stroke.Color = Color3.fromRGB(130, 134, 150)
+	stroke.Color = accentColor or Color3.fromRGB(130, 134, 150)
 	stroke.Thickness = 1.2
-	stroke.Transparency = 0.25
+	stroke.Transparency = accentColor and 0.1 or 0.25
 	stroke.Parent = card
+
+	-- colored edge of a typed notification (the card clips it to its rounded corners)
+	if accentColor then
+		local edge = Instance.new("Frame")
+		edge.Name = "TypeEdge"
+		edge.Size = UDim2.new(0, 4, 1, 0)
+		edge.BackgroundColor3 = accentColor
+		edge.BorderSizePixel = 0
+		edge.ZIndex = 94
+		edge.Parent = card
+	end
+
+	local soundId = NotifConfig.Sound
+	if type(soundId) == "string" and soundId ~= "" then
+		local snd = Instance.new("Sound")
+		snd.SoundId = soundId
+		snd.Volume = tonumber(NotifConfig.SoundVolume) or 0.5
+		snd.Parent = LV.ScreenGui
+		snd:Play()
+		task.delay(8, function()
+			snd:Destroy()
+		end)
+	end
 
 	local textStartX = 12
 	if nIcon ~= "" then
@@ -11267,7 +11367,7 @@ function WindowFunctions:Notify(NotifConfig: any)
 		nIconImg.Size = UDim2.new(0, 20, 0, 20)
 		nIconImg.Position = UDim2.new(0, 12, 0, 24)
 		nIconImg.BackgroundTransparency = 1
-		nIconImg.ImageColor3 = ThemeState.IconColor
+		nIconImg.ImageColor3 = accentColor or ThemeState.IconColor
 		nIconImg.ZIndex = 94
 		nIconImg.Parent = card
 		ApplyIconToImageLabel(nIconImg, nIcon, "lucide")
@@ -11343,7 +11443,7 @@ function WindowFunctions:Notify(NotifConfig: any)
 		local progressFill = Instance.new("Frame")
 		progressFill.Name = "DurationFill"
 		progressFill.Size = UDim2.fromScale(1, 1)
-		progressFill.BackgroundColor3 = ThemeState.AccentLine
+		progressFill.BackgroundColor3 = accentColor or ThemeState.AccentLine
 		progressFill.BorderSizePixel = 0
 		progressFill.ZIndex = 94
 		progressFill.Parent = progressTrack
@@ -11381,6 +11481,17 @@ function WindowFunctions:Notify(NotifConfig: any)
 	}):Play()
 
 	task.delay(duration, DismissNotif)
+end
+
+for _, typeName in ipairs({ "Success", "Warning", "Error", "Info" }) do
+	WindowFunctions["Notify" .. typeName] = function(self: any, title: any, content: any, duration: any)
+		return WindowFunctions.Notify(self, {
+			Type = string.lower(typeName),
+			Title = title,
+			Content = content,
+			Duration = duration,
+		})
+	end
 end
 
 -- ==========================================
@@ -12248,6 +12359,815 @@ function LV.BuildConfigAuto(cfgSub: any, getSelected: () -> string?, refreshDrop
 	end
 end
 
+-- ==========================================
+-- CONFIG SHARE (Configs sub-tab): two sections, "Export config" and "Import config"
+-- Export config: pick one saved config in a dropdown and press "Copy config": its settings are copied as Lua code.
+-- Import config: the button opens a Lua notepad; paste the code there and press "Use this config".
+-- It only works inside a script that uses the same folder (CreateWindow Folder): the code carries the folder
+-- it came from and anything else answers "Not compatible here.". When it is compatible, every element is set to
+-- the values of the copied config.
+-- The pasted text is never run as a script: a small reader (LV.ConfigLua.Parse) only understands Lua tables of
+-- strings, numbers, booleans and nested tables, so a code from someone else cannot execute anything.
+-- It lives in its own functions so it does not use the locals of the tab builder.
+-- ==========================================
+LV.ConfigLua = (function()
+	local Lua = {}
+	local KEYWORDS = {}
+	for _, word in ipairs({ "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while", "continue" }) do
+		KEYWORDS[word] = true
+	end
+
+	local function Quote(s: string): string
+		local escaped = string.gsub(s, '[%c"\\]', function(c)
+			if c == '"' then
+				return '\\"'
+			elseif c == "\\" then
+				return "\\\\"
+			elseif c == "\n" then
+				return "\\n"
+			elseif c == "\r" then
+				return "\\r"
+			elseif c == "\t" then
+				return "\\t"
+			end
+			return string.format("\\%03d", string.byte(c))
+		end)
+		return '"' .. escaped .. '"'
+	end
+
+	local function Number(n: number): string
+		if n ~= n or n == math.huge or n == -math.huge then
+			return "0"
+		end
+		if n == math.floor(n) and math.abs(n) < 1e15 then
+			return string.format("%d", n)
+		end
+		return string.format("%.14g", n)
+	end
+
+	local function IsArray(t: any): (boolean, number)
+		local n = 0
+		for _ in pairs(t) do
+			n += 1
+		end
+		for i = 1, n do
+			if t[i] == nil then
+				return false, n
+			end
+		end
+		return true, n
+	end
+
+	local function Write(v: any, depth: number, out: { string })
+		local tv = type(v)
+		if tv == "string" then
+			table.insert(out, Quote(v))
+		elseif tv == "number" then
+			table.insert(out, Number(v))
+		elseif tv == "boolean" then
+			table.insert(out, tostring(v))
+		elseif tv == "table" then
+			if next(v) == nil then
+				table.insert(out, "{}")
+				return
+			end
+			local pad = string.rep("\t", depth + 1)
+			local isArr, n = IsArray(v)
+			table.insert(out, "{\n")
+			if isArr then
+				for i = 1, n do
+					table.insert(out, pad)
+					Write(v[i], depth + 1, out)
+					table.insert(out, ",\n")
+				end
+			else
+				local keys = {}
+				for k in pairs(v) do
+					if type(k) == "string" or type(k) == "number" then
+						table.insert(keys, k)
+					end
+				end
+				table.sort(keys, function(a, b)
+					return tostring(a) < tostring(b)
+				end)
+				for _, k in ipairs(keys) do
+					table.insert(out, pad)
+					if type(k) == "string" then
+						if string.match(k, "^[%a_][%w_]*$") and not KEYWORDS[k] then
+							table.insert(out, k .. " = ")
+						else
+							table.insert(out, "[" .. Quote(k) .. "] = ")
+						end
+					else
+						table.insert(out, "[" .. Number(k) .. "] = ")
+					end
+					Write(v[k], depth + 1, out)
+					table.insert(out, ",\n")
+				end
+			end
+			table.insert(out, string.rep("\t", depth) .. "}")
+		else
+			table.insert(out, "nil")
+		end
+	end
+
+	-- The text that "Copy config" puts in the clipboard
+	function Lua.Export(name: string, folder: string, data: any): string
+		local cleanName = string.gsub(name, "%c", " ")
+		local cleanFolder = string.gsub(folder, "%c", " ")
+		local out = {
+			"-- ElGatoUI config: " .. cleanName .. "\n",
+			'-- Paste it in Import config. It only works in a script that uses the folder "' .. cleanFolder .. '".\n',
+			"return {\n",
+			'\tFormat = "ElGatoConfig",\n',
+			"\tVersion = 1,\n",
+			"\tFolder = " .. Quote(folder) .. ",\n",
+			"\tName = " .. Quote(name) .. ",\n",
+			"\tData = ",
+		}
+		Write(data, 1, out)
+		table.insert(out, ",\n}\n")
+		return table.concat(out)
+	end
+
+	-- Reads a Lua table (optionally after "return") WITHOUT running anything. Returns (ok, value or message).
+	function Lua.Parse(src: string): (boolean, any)
+		if #src > 2000000 then
+			return false, "too large"
+		end
+		local pos = 1
+		local len = #src
+		local DEPTH_LIMIT = 60
+
+		local function Fail(msg: string)
+			error({ ParseError = msg }, 0)
+		end
+
+		-- whitespace and comments
+		local function Skip()
+			while pos <= len do
+				local c = string.sub(src, pos, pos)
+				if c == " " or c == "\t" or c == "\n" or c == "\r" then
+					pos += 1
+				elseif c == "-" and string.sub(src, pos + 1, pos + 1) == "-" then
+					local eqs = string.match(src, "^%-%-%[(=*)%[", pos)
+					if eqs then
+						local close = "]" .. eqs .. "]"
+						local e = string.find(src, close, pos, true)
+						pos = e and (e + #close) or (len + 1)
+					else
+						local nl = string.find(src, "\n", pos, true)
+						pos = nl and (nl + 1) or (len + 1)
+					end
+				else
+					break
+				end
+			end
+		end
+
+		local function ParseQuoted(q: string): string
+			pos += 1
+			local buf = {}
+			while true do
+				if pos > len then
+					Fail("unfinished string")
+				end
+				local c = string.sub(src, pos, pos)
+				if c == q then
+					pos += 1
+					break
+				elseif c == "\\" then
+					local n = string.sub(src, pos + 1, pos + 1)
+					pos += 2
+					if n == "n" then
+						table.insert(buf, "\n")
+					elseif n == "t" then
+						table.insert(buf, "\t")
+					elseif n == "r" then
+						table.insert(buf, "\r")
+					elseif string.match(n, "%d") then
+						local digits = string.match(src, "^%d%d?%d?", pos - 1)
+						pos = pos - 1 + #digits
+						local code = tonumber(digits)
+						if not code or code > 255 then
+							Fail("bad escape")
+						end
+						table.insert(buf, string.char(code))
+					elseif n == "\n" then
+						table.insert(buf, "\n")
+					else
+						table.insert(buf, n)
+					end
+				elseif c == "\n" then
+					Fail("unfinished string")
+				else
+					table.insert(buf, c)
+					pos += 1
+				end
+			end
+			return table.concat(buf)
+		end
+
+		local function ParseNumber(): number
+			local s = string.match(src, "^-?0[xX]%x+", pos)
+				or string.match(src, "^-?%d+%.?%d*[eE][%+%-]?%d+", pos)
+				or string.match(src, "^-?%d*%.?%d+", pos)
+				or string.match(src, "^-?%d+", pos)
+			if not s then
+				Fail("bad number")
+			end
+			pos += #s
+			local n = tonumber(s)
+			if not n then
+				Fail("bad number")
+			end
+			return n
+		end
+
+		local ParseValue: (number) -> any
+
+		local function ParseTable(depth: number): any
+			if depth > DEPTH_LIMIT then
+				Fail("too deep")
+			end
+			pos += 1
+			local t = {}
+			local arrayIndex = 1
+			while true do
+				Skip()
+				if pos > len then
+					Fail("unfinished table")
+				end
+				local c = string.sub(src, pos, pos)
+				if c == "}" then
+					pos += 1
+					break
+				end
+
+				local key: any = nil
+				local hasKey = false
+				if c == "[" and not string.match(src, "^%[=*%[", pos) then
+					pos += 1
+					key = ParseValue(depth + 1)
+					Skip()
+					if string.sub(src, pos, pos) ~= "]" then
+						Fail("expected ]")
+					end
+					pos += 1
+					Skip()
+					if string.sub(src, pos, pos) ~= "=" then
+						Fail("expected =")
+					end
+					pos += 1
+					hasKey = true
+				else
+					local ident = string.match(src, "^[%a_][%w_]*", pos)
+					if ident then
+						local j = pos + #ident
+						while j <= len and string.match(string.sub(src, j, j), "%s") do
+							j += 1
+						end
+						if string.sub(src, j, j) == "=" and string.sub(src, j + 1, j + 1) ~= "=" then
+							key = ident
+							pos = j + 1
+							hasKey = true
+						end
+					end
+				end
+
+				local value = ParseValue(depth + 1)
+				if hasKey then
+					if type(key) == "string" or type(key) == "number" then
+						t[key] = value
+					end
+				else
+					t[arrayIndex] = value
+					arrayIndex += 1
+				end
+
+				Skip()
+				local sep = string.sub(src, pos, pos)
+				if sep == "," or sep == ";" then
+					pos += 1
+				elseif sep ~= "}" then
+					Fail("expected , or }")
+				end
+			end
+			return t
+		end
+
+		ParseValue = function(depth: number): any
+			Skip()
+			if pos > len then
+				Fail("unexpected end")
+			end
+			local c = string.sub(src, pos, pos)
+			if c == "{" then
+				return ParseTable(depth)
+			elseif c == '"' or c == "'" then
+				return ParseQuoted(c)
+			elseif c == "[" then
+				local eqs = string.match(src, "^%[(=*)%[", pos)
+				if not eqs then
+					Fail("unexpected [")
+				end
+				local close = "]" .. eqs .. "]"
+				local startContent = pos + #eqs + 2
+				local e = string.find(src, close, startContent, true)
+				if not e then
+					Fail("unfinished long string")
+				end
+				local s = string.sub(src, startContent, e - 1)
+				pos = e + #close
+				if string.sub(s, 1, 1) == "\n" then
+					s = string.sub(s, 2)
+				end
+				return s
+			elseif c == "-" or string.match(c, "%d") or (c == "." and string.match(string.sub(src, pos + 1, pos + 1), "%d")) then
+				return ParseNumber()
+			end
+			local ident = string.match(src, "^[%a_][%w_]*", pos)
+			if ident == "true" then
+				pos += 4
+				return true
+			elseif ident == "false" then
+				pos += 5
+				return false
+			elseif ident == "nil" then
+				pos += 3
+				return nil
+			end
+			Fail("only tables, strings, numbers and booleans are allowed")
+			return nil
+		end
+
+		local okParse, result = pcall(function()
+			Skip()
+			if string.sub(src, pos, pos + 5) == "return" and not string.match(string.sub(src, pos + 6, pos + 6), "[%w_]") then
+				pos += 6
+			end
+			local value = ParseValue(0)
+			Skip()
+			if string.sub(src, pos, pos) == ";" then
+				pos += 1
+				Skip()
+			end
+			if pos <= len then
+				Fail("unexpected text after the table")
+			end
+			return value
+		end)
+		if okParse then
+			return true, result
+		end
+		if type(result) == "table" and result.ParseError then
+			return false, result.ParseError
+		end
+		return false, tostring(result)
+	end
+
+	return Lua
+end)()
+
+-- A small window like a Lua notepad: monospace text, line numbers, scrolling both ways and one button at the bottom.
+-- LV.ConfigNotepad.Open({ Title, Text, ReadOnly, ButtonText, Placeholder, OnConfirm = function(text) return ok, message end })
+-- When OnConfirm returns false the message is shown under the notepad and the window stays open.
+LV.ConfigNotepad = (function()
+	local Pad = {}
+	local active: { Close: () -> () }? = nil
+
+	function Pad.Open(opts: any)
+		if active then
+			active.Close()
+		end
+		opts = type(opts) == "table" and opts or {}
+		local readOnly = opts.ReadOnly == true
+		local RED = Color3.fromRGB(255, 104, 112)
+		local GREEN = Color3.fromRGB(96, 214, 140)
+
+		local Backdrop = Instance.new("Frame")
+		Backdrop.Name = "ConfigNotepadBackdrop"
+		Backdrop.Size = UDim2.new(1, 0, 1, 0)
+		Backdrop.BackgroundColor3 = Color3.new(0, 0, 0)
+		Backdrop.BackgroundTransparency = 1
+		Backdrop.BorderSizePixel = 0
+		Backdrop.Active = true
+		Backdrop.ZIndex = 500
+		Backdrop.Parent = LV.ScreenGui
+
+		local Card = Instance.new("CanvasGroup")
+		Card.Name = "ConfigNotepad"
+		Card.AnchorPoint = Vector2.new(0.5, 0.5)
+		Card.Position = UDim2.new(0.5, 0, 0.5, 0)
+		Card.Size = UDim2.new(0.86, 0, 0.8, 0)
+		Card.BackgroundColor3 = ThemeState.WindowBg
+		Card.BackgroundTransparency = 0.1
+		Card.BorderSizePixel = 0
+		Card.GroupTransparency = 1
+		Card.ZIndex = 501
+		Card.Parent = LV.ScreenGui
+
+		local cardLimit = Instance.new("UISizeConstraint")
+		cardLimit.MinSize = Vector2.new(300, 290)
+		cardLimit.MaxSize = Vector2.new(620, 460)
+		cardLimit.Parent = Card
+
+		local cardCorner = Instance.new("UICorner")
+		cardCorner.CornerRadius = UDim.new(0, 14)
+		cardCorner.Parent = Card
+
+		local cardStroke = Instance.new("UIStroke")
+		cardStroke.Color = ThemeState.MutedText
+		cardStroke.Transparency = 0.6
+		cardStroke.Thickness = 1
+		cardStroke.Parent = Card
+
+		local cardScale = Instance.new("UIScale")
+		cardScale.Scale = 0.96
+		cardScale.Parent = Card
+
+		-- header: icon + title + close
+		local Header = Instance.new("Frame")
+		Header.Size = UDim2.new(1, 0, 0, 42)
+		Header.BackgroundTransparency = 1
+		Header.ZIndex = 502
+		Header.Parent = Card
+
+		local HeaderIcon = Instance.new("ImageLabel")
+		HeaderIcon.AnchorPoint = Vector2.new(0, 0.5)
+		HeaderIcon.Position = UDim2.new(0, 14, 0.5, 0)
+		HeaderIcon.Size = UDim2.new(0, 18, 0, 18)
+		HeaderIcon.BackgroundTransparency = 1
+		HeaderIcon.ImageColor3 = ThemeState.IconColor
+		HeaderIcon.ZIndex = 503
+		HeaderIcon.Parent = Header
+		ApplyIconToImageLabel(HeaderIcon, "file-code", "lucide")
+
+		local TitleLbl = Instance.new("TextLabel")
+		TitleLbl.Position = UDim2.new(0, 40, 0, 0)
+		TitleLbl.Size = UDim2.new(1, -90, 1, 0)
+		TitleLbl.BackgroundTransparency = 1
+		TitleLbl.Text = tostring(opts.Title or "Notepad")
+		TitleLbl.TextColor3 = ThemeState.TextColor
+		TitleLbl.Font = Enum.Font.GothamBold
+		TitleLbl.TextSize = 14
+		TitleLbl.TextXAlignment = Enum.TextXAlignment.Left
+		TitleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		TitleLbl.ZIndex = 503
+		TitleLbl.Parent = Header
+
+		local CloseBtn = Instance.new("TextButton")
+		CloseBtn.AnchorPoint = Vector2.new(1, 0.5)
+		CloseBtn.Position = UDim2.new(1, -12, 0.5, 0)
+		CloseBtn.Size = UDim2.new(0, 26, 0, 26)
+		CloseBtn.BackgroundColor3 = ThemeState.SidebarCard
+		CloseBtn.BackgroundTransparency = 0.35
+		CloseBtn.Text = "X"
+		CloseBtn.TextColor3 = ThemeState.TextColor
+		CloseBtn.Font = Enum.Font.GothamBold
+		CloseBtn.TextSize = 11
+		CloseBtn.AutoButtonColor = false
+		CloseBtn.ZIndex = 503
+		CloseBtn.Parent = Header
+		local closeCorner = Instance.new("UICorner")
+		closeCorner.CornerRadius = UDim.new(0, 8)
+		closeCorner.Parent = CloseBtn
+
+		-- editor: line numbers + text, scrolls in both directions
+		local Editor = Instance.new("ScrollingFrame")
+		Editor.Position = UDim2.new(0, 12, 0, 46)
+		Editor.Size = UDim2.new(1, -24, 1, -(46 + 74))
+		Editor.BackgroundColor3 = Color3.fromRGB(12, 13, 17)
+		Editor.BackgroundTransparency = 0.2
+		Editor.BorderSizePixel = 0
+		Editor.ScrollBarThickness = 6
+		Editor.ScrollBarImageColor3 = ThemeState.MutedText
+		Editor.CanvasSize = UDim2.new(0, 0, 0, 0)
+		Editor.AutomaticCanvasSize = Enum.AutomaticSize.XY
+		Editor.ScrollingDirection = Enum.ScrollingDirection.XY
+		Editor.ZIndex = 502
+		Editor.Parent = Card
+		local editorCorner = Instance.new("UICorner")
+		editorCorner.CornerRadius = UDim.new(0, 10)
+		editorCorner.Parent = Editor
+		local editorStroke = Instance.new("UIStroke")
+		editorStroke.Color = Color3.new(1, 1, 1)
+		editorStroke.Transparency = 0.9
+		editorStroke.Parent = Editor
+
+		local Gutter = Instance.new("TextLabel")
+		Gutter.Position = UDim2.new(0, 0, 0, 8)
+		Gutter.Size = UDim2.new(0, 38, 0, 0)
+		Gutter.AutomaticSize = Enum.AutomaticSize.Y
+		Gutter.BackgroundTransparency = 1
+		Gutter.Text = "1"
+		Gutter.TextColor3 = ThemeState.MutedText
+		Gutter.TextTransparency = 0.35
+		Gutter.Font = Enum.Font.Code
+		Gutter.TextSize = 13
+		Gutter.TextXAlignment = Enum.TextXAlignment.Right
+		Gutter.TextYAlignment = Enum.TextYAlignment.Top
+		Gutter.ZIndex = 503
+		Gutter.Parent = Editor
+
+		local Box = Instance.new("TextBox")
+		Box.Position = UDim2.new(0, 48, 0, 8)
+		Box.Size = UDim2.new(0, 0, 0, 0)
+		Box.AutomaticSize = Enum.AutomaticSize.XY
+		Box.BackgroundTransparency = 1
+		Box.MultiLine = true
+		Box.TextWrapped = false
+		Box.ClearTextOnFocus = false
+		Box.TextEditable = not readOnly
+		Box.Font = Enum.Font.Code
+		Box.TextSize = 13
+		Box.TextColor3 = Color3.fromRGB(232, 234, 242)
+		Box.PlaceholderText = tostring(opts.Placeholder or "")
+		Box.PlaceholderColor3 = ThemeState.MutedText
+		Box.TextXAlignment = Enum.TextXAlignment.Left
+		Box.TextYAlignment = Enum.TextYAlignment.Top
+		Box.Text = tostring(opts.Text or "")
+		Box.ZIndex = 503
+		Box.Parent = Editor
+
+		-- the text area always fills the editor, so clicking anywhere in it puts the cursor in
+		local boxLimit = Instance.new("UISizeConstraint")
+		boxLimit.Parent = Box
+		local function FitBox()
+			boxLimit.MinSize = Vector2.new(
+				math.max(120, Editor.AbsoluteSize.X - 62),
+				math.max(60, Editor.AbsoluteSize.Y - 16)
+			)
+		end
+		FitBox()
+		Editor:GetPropertyChangedSignal("AbsoluteSize"):Connect(FitBox)
+
+		local function UpdateGutter()
+			local _, newlines = string.gsub(Box.Text, "\n", "\n")
+			local lines = math.min(newlines + 1, 3000)
+			local numbers = table.create(lines)
+			for i = 1, lines do
+				numbers[i] = tostring(i)
+			end
+			Gutter.Text = table.concat(numbers, "\n")
+		end
+		UpdateGutter()
+		Box:GetPropertyChangedSignal("Text"):Connect(UpdateGutter)
+
+		-- footer: message + button
+		local StatusLbl = Instance.new("TextLabel")
+		StatusLbl.Position = UDim2.new(0, 14, 1, -64)
+		StatusLbl.Size = UDim2.new(1, -28, 0, 16)
+		StatusLbl.BackgroundTransparency = 1
+		StatusLbl.Text = readOnly and tostring(opts.Hint or "") or ""
+		StatusLbl.TextColor3 = ThemeState.MutedText
+		StatusLbl.Font = Enum.Font.GothamMedium
+		StatusLbl.TextSize = 12
+		StatusLbl.TextXAlignment = Enum.TextXAlignment.Left
+		StatusLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		StatusLbl.ZIndex = 502
+		StatusLbl.Parent = Card
+
+		local ConfirmBtn = Instance.new("TextButton")
+		ConfirmBtn.AnchorPoint = Vector2.new(1, 1)
+		ConfirmBtn.Position = UDim2.new(1, -12, 1, -12)
+		ConfirmBtn.Size = UDim2.new(0, 180, 0, 36)
+		ConfirmBtn.BackgroundColor3 = ThemeState.AccentLine
+		ConfirmBtn.BorderSizePixel = 0
+		ConfirmBtn.Text = tostring(opts.ButtonText or "OK")
+		ConfirmBtn.TextColor3 = Color3.new(1, 1, 1)
+		ConfirmBtn.Font = Enum.Font.GothamBold
+		ConfirmBtn.TextSize = 13
+		ConfirmBtn.AutoButtonColor = false
+		ConfirmBtn.ZIndex = 503
+		ConfirmBtn.Parent = Card
+		local confirmCorner = Instance.new("UICorner")
+		confirmCorner.CornerRadius = UDim.new(0, 12)
+		confirmCorner.Parent = ConfirmBtn
+		ConfirmBtn.MouseEnter:Connect(function()
+			TweenService:Create(ConfirmBtn, TweenInfo.new(0.12), {
+				BackgroundColor3 = ThemeState.AccentLine:Lerp(Color3.new(1, 1, 1), 0.14),
+			}):Play()
+		end)
+		ConfirmBtn.MouseLeave:Connect(function()
+			TweenService:Create(ConfirmBtn, TweenInfo.new(0.12), { BackgroundColor3 = ThemeState.AccentLine }):Play()
+		end)
+
+		-- ---------------------------------------------------------------- behavior
+		local closed = false
+		local conns: { RBXScriptConnection } = {}
+		local function Close()
+			if closed then
+				return
+			end
+			closed = true
+			active = nil
+			for _, c in ipairs(conns) do
+				c:Disconnect()
+			end
+			TweenService:Create(Card, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				GroupTransparency = 1,
+			}):Play()
+			TweenService:Create(Backdrop, TweenInfo.new(0.2), { BackgroundTransparency = 1 }):Play()
+			task.delay(0.25, function()
+				Backdrop:Destroy()
+				Card:Destroy()
+			end)
+		end
+		active = { Close = Close }
+
+		CloseBtn.MouseButton1Click:Connect(Close)
+		ConfirmBtn.MouseButton1Click:Connect(function()
+			if readOnly or type(opts.OnConfirm) ~= "function" then
+				Close()
+				return
+			end
+			local okCall, ok, msg = pcall(opts.OnConfirm, Box.Text)
+			if not okCall then
+				StatusLbl.Text = tostring(ok)
+				StatusLbl.TextColor3 = RED
+				return
+			end
+			if ok then
+				Close()
+			else
+				StatusLbl.Text = tostring(msg or "")
+				StatusLbl.TextColor3 = RED
+			end
+		end)
+		table.insert(conns, UserInputService.InputBegan:Connect(function(input: InputObject)
+			if input.KeyCode == Enum.KeyCode.Escape and not UserInputService:GetFocusedTextBox() then
+				Close()
+			end
+		end))
+
+		-- drag from the header (SoftDrag: it glides toward the cursor, like the main window)
+		local targetPos: UDim2 = Card.Position
+		local curPos: UDim2 = Card.Position
+		local dragging = false
+		local dragStart = Vector2.zero
+		local startPos = curPos
+		Header.InputBegan:Connect(function(input: InputObject)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				dragging = true
+				dragStart = Vector2.new(input.Position.X, input.Position.Y)
+				startPos = curPos
+				targetPos = curPos
+				input.Changed:Connect(function()
+					if input.UserInputState == Enum.UserInputState.End then
+						dragging = false
+					end
+				end)
+			end
+		end)
+		table.insert(conns, UserInputService.InputChanged:Connect(function(input: InputObject)
+			if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+				local d = Vector2.new(input.Position.X, input.Position.Y) - dragStart
+				targetPos = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+			end
+		end))
+		table.insert(conns, RunService.RenderStepped:Connect(function(dt: number)
+			local alpha = math.clamp(1 - math.exp(-8.5 * dt), 0, 1)
+			curPos = curPos:Lerp(targetPos, alpha)
+			Card.Position = curPos
+		end))
+
+		-- entrance
+		TweenService:Create(Backdrop, TweenInfo.new(0.25), { BackgroundTransparency = 0.5 }):Play()
+		TweenService:Create(Card, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			GroupTransparency = 0,
+		}):Play()
+		TweenService:Create(cardScale, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Scale = 1,
+		}):Play()
+		if not readOnly then
+			task.defer(function()
+				if not closed then
+					Box:CaptureFocus()
+				end
+			end)
+		end
+	end
+
+	return Pad
+end)()
+
+-- Listeners that refresh other config dropdowns when the list of saved configs changes
+LV.ConfigListListeners = {}
+function LV.NotifyConfigListChanged()
+	for _, fn in ipairs(LV.ConfigListListeners) do
+		pcall(fn)
+	end
+end
+
+function LV.BuildConfigShare(cfgSub: any)
+	local function Notify(kind: string, title: string, content: string)
+		WindowFunctions:Notify({ Type = kind, Title = title, Content = content, Duration = 3.5 })
+	end
+
+	-- ---------------------------------------------------------------- Export config
+	local SecExport = cfgSub:CreateSection({ Name = Tr("ExportConfig"), DefaultOpen = true })
+	local selectedExport: string? = nil
+
+	local exportDropdown = SecExport:CreateDropdown({
+		Name = Tr("ExportPickLabel"),
+		Options = LV.ListSavedConfigs(),
+		NoDefault = true,
+		Placeholder = Tr("SelectOne"),
+		EmptyText = Tr("NoConfigsSaved"),
+		_IsSystemDropdown = true,
+		Callback = function(chosen)
+			selectedExport = (chosen ~= nil) and LV.SanitizeFileName(chosen, LV.DefaultConfigName) or nil
+		end,
+	})
+
+	-- created, saved, imported or deleted configs show up here too
+	table.insert(LV.ConfigListListeners, function()
+		local updated = LV.ListSavedConfigs()
+		local keep: string? = nil
+		if selectedExport then
+			for _, opt in ipairs(updated) do
+				if LV.SanitizeFileName(opt, LV.DefaultConfigName) == selectedExport then
+					keep = selectedExport
+					break
+				end
+			end
+		end
+		selectedExport = keep
+		exportDropdown.SetOptions(updated, keep)
+	end)
+
+	SecExport:CreateButton({
+		Name = Tr("CopyConfig"),
+		Icon = "copy",
+		Description = Tr("CopyConfigDesc"),
+		Callback = function()
+			if not selectedExport then
+				Notify("warning", Tr("NothingSelected"), Tr("SelectOneFirst"))
+				return
+			end
+			local _, _, filePath = LV.GetConfigEntryPaths(selectedExport)
+			local data = LoadJsonFile(filePath)
+			if type(data) ~= "table" then
+				Notify("error", Tr("ErrorExportConfig"), Tr("ConfigReadFailed"))
+				return
+			end
+			local text = LV.ConfigLua.Export(selectedExport, LV.ConfigFolderPath, data)
+
+			local e = GetEnvTable()
+			local copyFn = e.setclipboard or setclipboard or e.toclipboard or toclipboard
+			local copied = type(copyFn) == "function" and pcall(copyFn, text)
+			if copied then
+				Notify("success", Tr("ConfigExported"), Tr("ConfigExportedContent"))
+			else
+				-- no clipboard in this executor: the code opens in a notepad so it can be copied from there
+				Notify("warning", Tr("ConfigExported"), Tr("ConfigExportNoClipboard"))
+				LV.ConfigNotepad.Open({
+					Title = Tr("CopyConfig"),
+					Text = text,
+					ReadOnly = true,
+					ButtonText = Tr("CloseBtn"),
+					Hint = Tr("ConfigExportNoClipboard"),
+				})
+			end
+		end,
+	})
+
+	-- ---------------------------------------------------------------- Import config
+	local SecImport = cfgSub:CreateSection({ Name = Tr("ImportConfig"), DefaultOpen = true })
+
+	SecImport:CreateButton({
+		Name = Tr("ImportConfig"),
+		Icon = "file-code",
+		Description = Tr("ImportConfigDesc"),
+		Callback = function()
+			LV.ConfigNotepad.Open({
+				Title = Tr("ImportConfig"),
+				Placeholder = Tr("NotepadPlaceholder"),
+				ButtonText = Tr("UseThisConfig"),
+				OnConfirm = function(text: string): (boolean, string?)
+					if string.match(text, "^%s*$") then
+						return false, Tr("ImportEmpty")
+					end
+					local okParse, cfg = LV.ConfigLua.Parse(text)
+					if not okParse or type(cfg) ~= "table" or cfg.Format ~= "ElGatoConfig" or type(cfg.Data) ~= "table" then
+						return false, Tr("ImportBadCode")
+					end
+					-- only a script that uses the same folder can use it
+					if tostring(cfg.Folder or "") ~= tostring(LV.ConfigFolderPath) then
+						return false, Tr("NotCompatible")
+					end
+					if not LV.ApplyConfigPayload(cfg.Data) then
+						return false, Tr("ImportBadCode")
+					end
+					Notify("success", Tr("ConfigApplied"), Tr("ConfigAppliedContent"))
+					return true, nil
+				end,
+			})
+		end,
+	})
+end
+
 LV.currentDefaultThemeName = "elgato theme"
 -- AUTOLOAD: every time the script runs, the theme marked as default (Themes tab > "Set as default theme")
 -- is applied automatically. If no theme is marked as default, nothing is loaded.
@@ -12804,6 +13724,541 @@ do
 end
 
 -- ==========================================
+-- TOOLTIPS: every element accepts Tooltip = "text" (or a function that returns the text).
+-- The text shows next to the cursor after hovering the element for a moment. One loop checks the registered
+-- elements, so it also works on elements that contain buttons. It stays hidden while a modal window is open,
+-- while the element's tab is not visible and after a click, until the cursor moves to another element.
+-- It lives in its own function so it does not use CreateWindow's locals.
+-- ==========================================
+LV.Tooltip = (function()
+	local Tip = {}
+	local entries: { { Inst: GuiObject, Text: any } } = {}
+	local SHOW_DELAY = 0.45
+	local tipFrame: CanvasGroup? = nil
+	local tipLabel: TextLabel? = nil
+	local tipStroke: UIStroke? = nil
+	local hoverEntry: any = nil
+	local hoverSince = 0
+	local shown = false
+	local suppressed = false -- a click hides the tooltip until the cursor goes to another element
+
+	local function Build()
+		if tipFrame then
+			return
+		end
+		local f = Instance.new("CanvasGroup")
+		f.Name = "ElGatoTooltip"
+		f.AutomaticSize = Enum.AutomaticSize.XY
+		f.Size = UDim2.new(0, 0, 0, 0)
+		f.BackgroundColor3 = ThemeState.WindowBg
+		f.BackgroundTransparency = 0.06
+		f.BorderSizePixel = 0
+		f.Visible = false
+		f.ZIndex = 300
+		f.Parent = LV.ScreenGui
+
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 8)
+		corner.Parent = f
+
+		local stroke = Instance.new("UIStroke")
+		stroke.Thickness = 1
+		stroke.Transparency = 0.6
+		stroke.Parent = f
+		tipStroke = stroke
+
+		local pad = Instance.new("UIPadding")
+		pad.PaddingLeft = UDim.new(0, 10)
+		pad.PaddingRight = UDim.new(0, 10)
+		pad.PaddingTop = UDim.new(0, 6)
+		pad.PaddingBottom = UDim.new(0, 6)
+		pad.Parent = f
+
+		local label = Instance.new("TextLabel")
+		label.AutomaticSize = Enum.AutomaticSize.XY
+		label.Size = UDim2.new(0, 0, 0, 0)
+		label.BackgroundTransparency = 1
+		label.Font = Enum.Font.GothamMedium
+		label.TextSize = 11
+		label.TextWrapped = true
+		label.TextXAlignment = Enum.TextXAlignment.Left
+		label.ZIndex = 301
+		label.Parent = f
+
+		local limit = Instance.new("UISizeConstraint")
+		limit.MaxSize = Vector2.new(260, math.huge)
+		limit.Parent = label
+
+		tipFrame = f
+		tipLabel = label
+	end
+
+	-- the tooltip follows the cursor and stays inside the screen
+	local function Place()
+		local f = tipFrame
+		if not f then
+			return
+		end
+		local m = UserInputService:GetMouseLocation() - LV.GetGuiOriginOffset()
+		local view = LV.ScreenGui.AbsoluteSize
+		local size = f.AbsoluteSize
+		local x = m.X + 16
+		local y = m.Y + 20
+		if x + size.X > view.X - 8 then
+			x = m.X - size.X - 12
+		end
+		if y + size.Y > view.Y - 8 then
+			y = m.Y - size.Y - 12
+		end
+		f.Position = UDim2.fromOffset(math.max(8, x), math.max(8, y))
+	end
+
+	local function Hide()
+		if tipFrame then
+			tipFrame.Visible = false
+		end
+		shown = false
+	end
+
+	local function Show(entry: any)
+		local text = entry.Text
+		if type(text) == "function" then
+			local ok, res = pcall(text)
+			text = ok and res or ""
+		end
+		text = tostring(text or "")
+		if text == "" then
+			return
+		end
+		Build()
+		tipFrame.BackgroundColor3 = ThemeState.WindowBg
+		tipStroke.Color = ThemeState.MutedText
+		tipLabel.TextColor3 = ThemeState.TextColor
+		tipLabel.Text = text
+		tipFrame.GroupTransparency = 1
+		tipFrame.Visible = true
+		shown = true
+		Place()
+		TweenService:Create(tipFrame, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			GroupTransparency = 0,
+		}):Play()
+	end
+
+	-- every parent up to the ScreenGui must be visible (an element of a hidden tab is not hoverable)
+	local function ChainVisible(inst: GuiObject): boolean
+		local p: Instance? = inst
+		while p and p ~= LV.ScreenGui do
+			if p:IsA("GuiObject") and not p.Visible then
+				return false
+			end
+			p = p.Parent
+		end
+		return p == LV.ScreenGui
+	end
+
+	local acc = 0
+	LV.TrackConn(RunService.RenderStepped:Connect(function(dt: number)
+		if shown then
+			Place()
+		end
+		acc += dt
+		if acc < 0.05 then
+			return
+		end
+		acc = 0
+
+		local origin = LV.GetGuiOriginOffset()
+		local best: any = nil
+		local bestArea = math.huge
+		for i = #entries, 1, -1 do
+			local e = entries[i]
+			local inst = e.Inst
+			if not inst.Parent then
+				table.remove(entries, i)
+			elseif PointerIsOverGui(inst, origin) then
+				local area = inst.AbsoluteSize.X * inst.AbsoluteSize.Y
+				if area < bestArea and ChainVisible(inst) and not LV.IsBlockedByOverlay(inst) then
+					best = e
+					bestArea = area
+				end
+			end
+		end
+
+		if best ~= hoverEntry then
+			hoverEntry = best
+			hoverSince = os.clock()
+			suppressed = false
+			Hide()
+		end
+		if hoverEntry and not shown and not suppressed and os.clock() - hoverSince >= SHOW_DELAY then
+			Show(hoverEntry)
+		end
+	end))
+
+	LV.TrackConn(UserInputService.InputBegan:Connect(function(input: InputObject)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			suppressed = true
+			Hide()
+		end
+	end))
+
+	function Tip.Attach(inst: GuiObject, cfg: any)
+		local text = type(cfg) == "table" and cfg.Tooltip or nil
+		if inst == nil or text == nil or text == "" then
+			return
+		end
+		entries[#entries + 1] = { Inst = inst, Text = text }
+	end
+
+	return Tip
+end)()
+
+function LV.AttachTooltip(inst: GuiObject, cfg: any)
+	LV.Tooltip.Attach(inst, cfg)
+end
+
+-- ==========================================
+-- OVERLAYS: a watermark (name, FPS, ping and time) and a list of the toggles that are on, with their keys.
+-- CreateWindow({ Watermark = true, KeybindList = true }) turns them on from the start; both can also be given as a
+-- table: Watermark = { Text = "My Hub", Position = "TopLeft", FPS = true, Ping = true, Time = true },
+-- KeybindList = { Position = "TopRight" }. Position: TopLeft, TopRight, BottomLeft or BottomRight.
+-- The Window tab has a toggle for each one. They stay on screen while the window is hidden.
+-- It lives in its own function so it does not use CreateWindow's locals.
+-- ==========================================
+LV.Overlays = (function()
+	local O = {}
+	local Stats = game:GetService("Stats")
+
+	local function ReadOption(raw: any, defaults: { [string]: any }): (boolean, { [string]: any })
+		local cfg: { [string]: any } = {}
+		for k, v in pairs(defaults) do
+			cfg[k] = v
+		end
+		if type(raw) == "table" then
+			for k, v in pairs(raw) do
+				cfg[k] = v
+			end
+			return raw.Enabled ~= false, cfg
+		end
+		return raw == true, cfg
+	end
+
+	local wmEnabled, wmCfg = ReadOption(Config.Watermark, {
+		Text = Config.Title or "ElGatoUI",
+		Position = "TopLeft",
+		FPS = true,
+		Ping = true,
+		Time = true,
+	})
+	local klEnabled, klCfg = ReadOption(Config.KeybindList, { Position = "TopRight" })
+
+	local function Corner(position: any): (Vector2, UDim2)
+		local p = string.lower(tostring(position or "TopLeft"))
+		local right = string.find(p, "right", 1, true) ~= nil
+		local bottom = string.find(p, "bottom", 1, true) ~= nil
+		return Vector2.new(right and 1 or 0, bottom and 1 or 0),
+			UDim2.new(right and 1 or 0, right and -12 or 12, bottom and 1 or 0, bottom and -12 or 12)
+	end
+
+	local function Round(parent: Instance, radius: number)
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0, radius)
+		c.Parent = parent
+	end
+
+	local function Outline(parent: Instance): UIStroke
+		local s = Instance.new("UIStroke")
+		s.Thickness = 1
+		s.Transparency = 0.55
+		s.Parent = parent
+		return s
+	end
+
+	-- ---------------------------------------------------------------- watermark
+	local wmFrame: Frame? = nil
+	local wmLabel: TextLabel? = nil
+	local wmBar: Frame? = nil
+	local wmStroke: UIStroke? = nil
+	local fps = 60
+
+	local function BuildWatermark()
+		if wmFrame then
+			return
+		end
+		local f = Instance.new("Frame")
+		f.Name = "ElGatoWatermark"
+		local anchor, pos = Corner(wmCfg.Position)
+		f.AnchorPoint = anchor
+		f.Position = pos
+		f.AutomaticSize = Enum.AutomaticSize.X
+		f.Size = UDim2.new(0, 0, 0, 28)
+		f.BackgroundTransparency = 0.22
+		f.BorderSizePixel = 0
+		f.Visible = false
+		f.ZIndex = 85
+		f.Parent = LV.ScreenGui
+		Round(f, 8)
+		wmStroke = Outline(f)
+
+		local pad = Instance.new("UIPadding")
+		pad.PaddingRight = UDim.new(0, 12)
+		pad.Parent = f
+
+		local bar = Instance.new("Frame")
+		bar.AnchorPoint = Vector2.new(0, 0.5)
+		bar.Position = UDim2.new(0, 8, 0.5, 0)
+		bar.Size = UDim2.new(0, 3, 0, 14)
+		bar.BorderSizePixel = 0
+		bar.ZIndex = 86
+		bar.Parent = f
+		Round(bar, 2)
+		wmBar = bar
+
+		local label = Instance.new("TextLabel")
+		label.AutomaticSize = Enum.AutomaticSize.X
+		label.Position = UDim2.new(0, 20, 0, 0)
+		label.Size = UDim2.new(0, 0, 1, 0)
+		label.BackgroundTransparency = 1
+		label.Font = Enum.Font.GothamMedium
+		label.TextSize = 12
+		label.TextXAlignment = Enum.TextXAlignment.Left
+		label.ZIndex = 86
+		label.Parent = f
+
+		wmFrame = f
+		wmLabel = label
+	end
+
+	local function WatermarkText(): string
+		local parts = { tostring(wmCfg.Text or "ElGatoUI") }
+		if wmCfg.FPS ~= false then
+			table.insert(parts, string.format("%d fps", fps))
+		end
+		if wmCfg.Ping ~= false then
+			local ok, v = pcall(function()
+				return Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
+			end)
+			table.insert(parts, string.format("%d ms", ok and math.floor((tonumber(v) or 0) + 0.5) or 0))
+		end
+		if wmCfg.Time ~= false then
+			table.insert(parts, os.date("%H:%M:%S"))
+		end
+		return table.concat(parts, "  |  ")
+	end
+
+	local function RefreshWatermark()
+		if not (wmFrame and wmLabel and wmBar and wmStroke) then
+			return
+		end
+		wmFrame.BackgroundColor3 = ThemeState.WindowBg
+		wmStroke.Color = ThemeState.MutedText
+		wmBar.BackgroundColor3 = ThemeState.AccentLine
+		wmLabel.TextColor3 = ThemeState.TextColor
+		wmLabel.Text = WatermarkText()
+	end
+
+	-- ---------------------------------------------------------------- keybind list
+	local klFrame: Frame? = nil
+	local klTitle: TextLabel? = nil
+	local klStroke: UIStroke? = nil
+	local klSignature = ""
+
+	local function BuildKeyList()
+		if klFrame then
+			return
+		end
+		local f = Instance.new("Frame")
+		f.Name = "ElGatoKeybindList"
+		local anchor, pos = Corner(klCfg.Position)
+		-- below the watermark when both sit in the same corner
+		f.AnchorPoint = anchor
+		f.Position = pos
+		f.AutomaticSize = Enum.AutomaticSize.Y
+		f.Size = UDim2.new(0, 190, 0, 0)
+		f.BackgroundTransparency = 0.22
+		f.BorderSizePixel = 0
+		f.Visible = false
+		f.ZIndex = 85
+		f.Parent = LV.ScreenGui
+		Round(f, 10)
+		klStroke = Outline(f)
+
+		local pad = Instance.new("UIPadding")
+		pad.PaddingTop = UDim.new(0, 8)
+		pad.PaddingBottom = UDim.new(0, 8)
+		pad.PaddingLeft = UDim.new(0, 10)
+		pad.PaddingRight = UDim.new(0, 10)
+		pad.Parent = f
+
+		local list = Instance.new("UIListLayout")
+		list.SortOrder = Enum.SortOrder.LayoutOrder
+		list.Padding = UDim.new(0, 3)
+		list.Parent = f
+
+		local title = Instance.new("TextLabel")
+		title.Name = "Title"
+		title.Size = UDim2.new(1, 0, 0, 16)
+		title.BackgroundTransparency = 1
+		title.Text = Tr("KeybindListTitle")
+		title.Font = Enum.Font.GothamBold
+		title.TextSize = 11
+		title.TextXAlignment = Enum.TextXAlignment.Left
+		title.LayoutOrder = 0
+		title.ZIndex = 86
+		title.Parent = f
+
+		klFrame = f
+		klTitle = title
+	end
+
+	local function CollectActive(): { { Name: string, Key: string } }
+		local active = {}
+		for _, ctrl in ipairs(ToggleControllers) do
+			local flagKey = tostring(ctrl.Key or "")
+			-- the library's own toggles (flags that start with "__") are not listed
+			if string.sub(flagKey, 1, 2) ~= "__" then
+				local okState, on = pcall(ctrl.Get)
+				if okState and on then
+					local okKey, kb = pcall(ctrl.GetKeybind)
+					local keyText = okKey and tostring(kb or "") or ""
+					if keyText == "None" or keyText == "nil" then
+						keyText = ""
+					end
+					table.insert(active, { Name = tostring(ctrl.Name), Key = keyText })
+					if #active >= 14 then
+						break
+					end
+				end
+			end
+		end
+		return active
+	end
+
+	local function RefreshKeyList()
+		if not (klFrame and klTitle and klStroke) then
+			return
+		end
+		local active = CollectActive()
+		klFrame.BackgroundColor3 = ThemeState.WindowBg
+		klStroke.Color = ThemeState.MutedText
+		klTitle.TextColor3 = ThemeState.MutedText
+		klFrame.Visible = klEnabled and #active > 0
+
+		local parts = {}
+		for _, a in ipairs(active) do
+			table.insert(parts, a.Name .. "\0" .. a.Key)
+		end
+		local signature = table.concat(parts, "\1")
+		if signature == klSignature then
+			return
+		end
+		klSignature = signature
+
+		for _, child in ipairs(klFrame:GetChildren()) do
+			if child.Name == "Row" then
+				child:Destroy()
+			end
+		end
+		for i, a in ipairs(active) do
+			local row = Instance.new("Frame")
+			row.Name = "Row"
+			row.Size = UDim2.new(1, 0, 0, 18)
+			row.BackgroundTransparency = 1
+			row.LayoutOrder = i
+			row.ZIndex = 86
+			row.Parent = klFrame
+
+			local nameLbl = Instance.new("TextLabel")
+			nameLbl.Size = UDim2.new(1, a.Key ~= "" and -54 or 0, 1, 0)
+			nameLbl.BackgroundTransparency = 1
+			nameLbl.Text = a.Name
+			nameLbl.TextColor3 = ThemeState.TextColor
+			nameLbl.Font = Enum.Font.GothamMedium
+			nameLbl.TextSize = 11
+			nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+			nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			nameLbl.ZIndex = 86
+			nameLbl.Parent = row
+
+			if a.Key ~= "" then
+				local keyLbl = Instance.new("TextLabel")
+				keyLbl.AnchorPoint = Vector2.new(1, 0)
+				keyLbl.Position = UDim2.new(1, 0, 0, 0)
+				keyLbl.Size = UDim2.new(0, 50, 1, 0)
+				keyLbl.BackgroundTransparency = 1
+				keyLbl.Text = "[" .. a.Key .. "]"
+				keyLbl.TextColor3 = ThemeState.AccentLine
+				keyLbl.Font = Enum.Font.GothamBold
+				keyLbl.TextSize = 11
+				keyLbl.TextXAlignment = Enum.TextXAlignment.Right
+				keyLbl.ZIndex = 86
+				keyLbl.Parent = row
+			end
+		end
+	end
+
+	-- ---------------------------------------------------------------- loop
+	local fpsFrames = 0
+	local fpsClock = os.clock()
+	local klClock = 0
+	LV.TrackConn(RunService.RenderStepped:Connect(function()
+		fpsFrames += 1
+		local now = os.clock()
+		if now - fpsClock >= 0.5 then
+			fps = math.floor(fpsFrames / (now - fpsClock) + 0.5)
+			fpsFrames = 0
+			fpsClock = now
+			if wmEnabled then
+				RefreshWatermark()
+			end
+		end
+		if klEnabled and now - klClock >= 0.25 then
+			klClock = now
+			RefreshKeyList()
+		end
+	end))
+
+	function O.SetWatermark(on: boolean)
+		wmEnabled = on == true
+		if wmEnabled then
+			BuildWatermark()
+			RefreshWatermark()
+		end
+		if wmFrame then
+			wmFrame.Visible = wmEnabled
+		end
+	end
+
+	function O.SetKeybindList(on: boolean)
+		klEnabled = on == true
+		if klEnabled then
+			BuildKeyList()
+			klSignature = ""
+			RefreshKeyList()
+		elseif klFrame then
+			klFrame.Visible = false
+		end
+	end
+
+	function O.IsWatermark(): boolean
+		return wmEnabled
+	end
+
+	function O.IsKeybindList(): boolean
+		return klEnabled
+	end
+
+	if wmEnabled then
+		O.SetWatermark(true)
+	end
+	if klEnabled then
+		O.SetKeybindList(true)
+	end
+
+	return O
+end)()
+
+-- ==========================================
 -- ELEMENT CONSTRUCTION INSIDE ANY CONTAINER
 -- ==========================================
 function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiObject, selectTabFn: () -> ())
@@ -12883,6 +14338,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		box.BorderSizePixel = 0
 		box.ZIndex = 8
 		box.Parent = containerFrame
+		LV.AttachTooltip(box, ParaConfig)
 
 		local corner = Instance.new("UICorner")
 		corner.CornerRadius = UDim.new(0, ButtonCornerRadius)
@@ -12951,6 +14407,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		Button.AutoButtonColor = false
 		Button.ZIndex = 8
 		Button.Parent = containerFrame
+		LV.AttachTooltip(Button, BtnConfig)
 
 		local BtnCorner = Instance.new("UICorner")
 		BtnCorner.CornerRadius = UDim.new(0, ButtonCornerRadius)
@@ -13100,6 +14557,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		Card.BorderSizePixel = 0
 		Card.ZIndex = 8
 		Card.Parent = containerFrame
+		LV.AttachTooltip(Card, CardConfig)
 
 		local cardCorner = Instance.new("UICorner")
 		cardCorner.CornerRadius = UDim.new(0, math.min(ButtonCornerRadius, 14))
@@ -13355,6 +14813,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		ToggleFrame.BorderSizePixel = 0
 		ToggleFrame.ZIndex = 8
 		ToggleFrame.Parent = containerFrame
+		LV.AttachTooltip(ToggleFrame, TglConfig)
 
 		local TglCorner = Instance.new("UICorner")
 		TglCorner.CornerRadius = UDim.new(0, ButtonCornerRadius)
@@ -13611,6 +15070,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		KbFrame.BorderSizePixel = 0
 		KbFrame.ZIndex = 8
 		KbFrame.Parent = containerFrame
+		LV.AttachTooltip(KbFrame, KbConfig)
 
 		local KbCorner = Instance.new("UICorner")
 		KbCorner.CornerRadius = UDim.new(0, ButtonCornerRadius)
@@ -13779,6 +15239,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		frame.BorderSizePixel = 0
 		frame.ZIndex = 8
 		frame.Parent = containerFrame
+		LV.AttachTooltip(frame, SldConfig)
 
 		local corner = Instance.new("UICorner")
 		corner.CornerRadius = UDim.new(0, ButtonCornerRadius)
@@ -14030,6 +15491,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		holder.BorderSizePixel = 0
 		holder.ZIndex = 8
 		holder.Parent = containerFrame
+		LV.AttachTooltip(holder, CpConfig)
 
 		local corner = Instance.new("UICorner")
 		corner.CornerRadius = UDim.new(0, ButtonCornerRadius)
@@ -14205,6 +15667,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		Container.BorderSizePixel = 0
 		Container.ZIndex = 8
 		Container.Parent = containerFrame
+		LV.AttachTooltip(Container, BoxConfig)
 
 		local Corner = Instance.new("UICorner")
 		Corner.CornerRadius = UDim.new(0, ButtonCornerRadius)
@@ -14417,6 +15880,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		Wrapper.ClipsDescendants = true
 		Wrapper.ZIndex = 8
 		Wrapper.Parent = containerFrame
+		LV.AttachTooltip(Wrapper, DropConfig)
 
 		local Corner = Instance.new("UICorner")
 		Corner.CornerRadius = UDim.new(0, ButtonCornerRadius)
@@ -15556,6 +17020,30 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 				end,
 			})
 
+			windowSub:CreateToggle({
+				Name = Tr("WinWatermark"),
+				Flag = "__Window_Watermark",
+				Saveable = false,
+				Default = LV.Overlays.IsWatermark(),
+				Description = Tr("WinWatermarkDesc"),
+				ShowKeybind = false,
+				Callback = function(v)
+					LV.Overlays.SetWatermark(v == true)
+				end,
+			})
+
+			windowSub:CreateToggle({
+				Name = Tr("WinKeybindList"),
+				Flag = "__Window_KeybindList",
+				Saveable = false,
+				Default = LV.Overlays.IsKeybindList(),
+				Description = Tr("WinKeybindListDesc"),
+				ShowKeybind = false,
+				Callback = function(v)
+					LV.Overlays.SetKeybindList(v == true)
+				end,
+			})
+
 			windowSub:CreateButton({
 				Name = Tr("WinDestroy"),
 				Callback = function()
@@ -15653,6 +17141,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 					selectedConfigName = LV.SanitizeFileName(focusName, LV.DefaultConfigName)
 				end
 				cfgDropdown.SetOptions(updated, selectedConfigName)
+				LV.NotifyConfigListChanged()
 			end
 
 			newCfgBox.SetActionCallback(function()
@@ -15792,6 +17281,11 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 			LV.BuildConfigAuto(cfgSub, function()
 				return selectedConfigName
 			end, RefreshConfigDropdown)
+
+			cfgSub:CreateDivider()
+
+			-- Export config / Import config sections (see CONFIG SHARE)
+			LV.BuildConfigShare(cfgSub)
 		end
 
 		if themesSub then
