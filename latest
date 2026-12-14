@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.23
+-- ELGATO UI LIBRARY - V5.26
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -106,6 +106,9 @@ ExportConfig = "Export config",
 ExportPickLabel = "Config to copy",
 CopyConfig = "Copy config",
 CopyConfigDesc = "Copies the settings of the selected config as Lua code",
+CopyCurrentConfig = "Copy current config",
+CopyCurrentConfigDesc = "Copies what the elements have right now, even if it is not saved as a config",
+CurrentConfigName = "current",
 ErrorExportConfig = "Could not export",
 ConfigReadFailed = "That config could not be read",
 ConfigExported = "Config copied",
@@ -344,6 +347,9 @@ ExportConfig = "Export config",
 ExportPickLabel = "Config to copy",
 CopyConfig = "Copy config",
 CopyConfigDesc = "Copies the settings of the selected config as Lua code",
+CopyCurrentConfig = "Copy current config",
+CopyCurrentConfigDesc = "Copies what the elements have right now, even if it is not saved as a config",
+CurrentConfigName = "current",
 ErrorExportConfig = "Could not export",
 ConfigReadFailed = "That config could not be read",
 ConfigExported = "Config copied",
@@ -7504,6 +7510,49 @@ function LV.RefreshSearchResults(_queryText: string) end
 -- Vertical divider. Right: results (toggle / slider / button / color picker rows).
 -- Clicking the search bar of the top bar opens it. Esc, the X button or a click outside closes it.
 -- ==========================================
+-- The search history is remembered between runs: <Library>/search_history.json, one list per config folder
+-- (stored next to the themes and custom colors, not inside the configs folder).
+function LV.GetSearchHistoryPath(): string
+	return LV.LibraryFolderName .. "/search_history.json"
+end
+
+function LV.ReadSearchHistory(): { string }
+	local list: { string } = {}
+	if not CanUseWorkspace() then
+		return list
+	end
+	local all = LoadJsonFile(LV.GetSearchHistoryPath())
+	local mine = type(all) == "table" and all[LV.ConfigFolderPath] or nil
+	if type(mine) == "table" then
+		for _, q in ipairs(mine) do
+			if type(q) == "string" and q ~= "" then
+				table.insert(list, q)
+			end
+		end
+	end
+	return list
+end
+
+function LV.WriteSearchHistory(list: { string })
+	if not CanUseWorkspace() then
+		return
+	end
+	pcall(function()
+		local path = LV.GetSearchHistoryPath()
+		local all = LoadJsonFile(path)
+		if type(all) ~= "table" then
+			all = {}
+		end
+		local copy: { string } = {}
+		for i, q in ipairs(list) do
+			copy[i] = q
+		end
+		all[LV.ConfigFolderPath] = copy
+		EnsureFolder(LV.LibraryFolderName)
+		SaveJsonFile(LV.LibraryFolderName, path, all)
+	end)
+end
+
 function LV.BuildSearchWindow(topBox: TextBox)
 	local WIN_W = 560
 	local WIN_H = 340
@@ -7525,6 +7574,12 @@ function LV.BuildSearchWindow(topBox: TextBox)
 
 	local history: { string } = {}
 	LV.SearchHistory = history
+	-- what was searched in the previous runs (the same table, filled in place)
+	for _, savedQuery in ipairs(LV.ReadSearchHistory()) do
+		if #history < MAX_HISTORY then
+			table.insert(history, savedQuery)
+		end
+	end
 
 	local isOpen = false
 	local closeToken = 0
@@ -7929,6 +7984,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 		while #history > MAX_HISTORY do
 			table.remove(history)
 		end
+		LV.WriteSearchHistory(history)
 		RefreshHistory("add") -- the new entry drops in
 	end
 
@@ -7945,6 +8001,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 				end
 			end
 			removing[q] = nil
+			LV.WriteSearchHistory(history)
 			RefreshHistory()
 		end
 		if inner and inner.Parent then
@@ -11324,7 +11381,7 @@ do
 end
 
 -- Notification types: Window:Notify({ Type = "success" | "warning" | "error" | "info", ... }). A type gives the
--- notification its own title, icon and color (a colored edge, icon and duration bar). Title, Icon and Color still
+-- notification its own title, icon and color (the card is tinted, and the outline, icon and duration bar follow it). Title, Icon and Color still
 -- override it, and Sound = "rbxassetid://..." plays a sound when it shows. Shortcuts:
 -- Window:NotifySuccess(title, content, duration), NotifyWarning, NotifyError and NotifyInfo.
 LV.NotifTypes = {
@@ -11355,7 +11412,8 @@ function WindowFunctions:Notify(NotifConfig: any)
 	local card = Instance.new("CanvasGroup")
 	card.Name = "ToastNotification"
 	card.Size = UDim2.new(1, 0, 0, notifHeight)
-	card.BackgroundColor3 = ThemeState.WindowBg
+	-- a typed notification is tinted with the color of its type (no extra line or bar)
+	card.BackgroundColor3 = accentColor and ThemeState.WindowBg:Lerp(accentColor, 0.22) or ThemeState.WindowBg
 	card.BackgroundTransparency = math.max(0.25, LV.panelTransp)
 	card.BorderSizePixel = 0
 	card.GroupTransparency = 1
@@ -11376,17 +11434,6 @@ function WindowFunctions:Notify(NotifConfig: any)
 	stroke.Thickness = 1.2
 	stroke.Transparency = accentColor and 0.1 or 0.25
 	stroke.Parent = card
-
-	-- colored edge of a typed notification (the card clips it to its rounded corners)
-	if accentColor then
-		local edge = Instance.new("Frame")
-		edge.Name = "TypeEdge"
-		edge.Size = UDim2.new(0, 4, 1, 0)
-		edge.BackgroundColor3 = accentColor
-		edge.BorderSizePixel = 0
-		edge.ZIndex = 94
-		edge.Parent = card
-	end
 
 	local soundId = NotifConfig.Sound
 	if type(soundId) == "string" and soundId ~= "" then
@@ -13136,6 +13183,25 @@ function LV.BuildConfigShare(cfgSub: any)
 		exportDropdown.SetOptions(updated, keep)
 	end)
 
+	-- Puts the code in the clipboard; with no clipboard in this executor it opens in a notepad to copy from there
+	local function CopyCode(text: string)
+		local e = GetEnvTable()
+		local copyFn = e.setclipboard or setclipboard or e.toclipboard or toclipboard
+		local copied = type(copyFn) == "function" and pcall(copyFn, text)
+		if copied then
+			Notify("success", Tr("ConfigExported"), Tr("ConfigExportedContent"))
+		else
+			Notify("warning", Tr("ConfigExported"), Tr("ConfigExportNoClipboard"))
+			LV.ConfigNotepad.Open({
+				Title = Tr("CopyConfig"),
+				Text = text,
+				ReadOnly = true,
+				ButtonText = Tr("CloseBtn"),
+				Hint = Tr("ConfigExportNoClipboard"),
+			})
+		end
+	end
+
 	SecExport:CreateButton({
 		Name = Tr("CopyConfig"),
 		Icon = "copy",
@@ -13151,24 +13217,22 @@ function LV.BuildConfigShare(cfgSub: any)
 				Notify("error", Tr("ErrorExportConfig"), Tr("ConfigReadFailed"))
 				return
 			end
-			local text = LV.ConfigLua.Export(selectedExport, LV.ConfigFolderPath, data)
+			CopyCode(LV.ConfigLua.Export(selectedExport, LV.ConfigFolderPath, data))
+		end,
+	})
 
-			local e = GetEnvTable()
-			local copyFn = e.setclipboard or setclipboard or e.toclipboard or toclipboard
-			local copied = type(copyFn) == "function" and pcall(copyFn, text)
-			if copied then
-				Notify("success", Tr("ConfigExported"), Tr("ConfigExportedContent"))
-			else
-				-- no clipboard in this executor: the code opens in a notepad so it can be copied from there
-				Notify("warning", Tr("ConfigExported"), Tr("ConfigExportNoClipboard"))
-				LV.ConfigNotepad.Open({
-					Title = Tr("CopyConfig"),
-					Text = text,
-					ReadOnly = true,
-					ButtonText = Tr("CloseBtn"),
-					Hint = Tr("ConfigExportNoClipboard"),
-				})
+	-- "Emergency" button: copies what the elements have right now, for when that state was never saved as a config
+	SecExport:CreateButton({
+		Name = Tr("CopyCurrentConfig"),
+		Icon = "clipboard-copy",
+		Description = Tr("CopyCurrentConfigDesc"),
+		Callback = function()
+			local okPayload, payload = pcall(LV.BuildConfigPayload)
+			if not okPayload or type(payload) ~= "table" then
+				Notify("error", Tr("ErrorExportConfig"), tostring(payload))
+				return
 			end
+			CopyCode(LV.ConfigLua.Export(Tr("CurrentConfigName"), LV.ConfigFolderPath, payload))
 		end,
 	})
 
