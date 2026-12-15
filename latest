@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.26
+-- ELGATO UI LIBRARY - V5.27
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -42,6 +42,9 @@ FilterButtons = "Botones",
 FilterColorPickers = "Color pickers",
 FilterTextBoxes = "Cajas de texto",
 FilterSliders = "Sliders",
+FilterDropdowns = "Dropdowns",
+FilterKeybinds = "Keybinds",
+FilterScriptCards = "Script cards",
 ConfirmCloseTitle = "¿Seguro que querés cerrar la ventana?",
 Cancel = "Cancelar",
 ConfirmSaveTitle = "¿Guardar?",
@@ -283,6 +286,9 @@ FilterButtons = "Buttons",
 FilterColorPickers = "Color pickers",
 FilterTextBoxes = "Textboxes",
 FilterSliders = "Sliders",
+FilterDropdowns = "Dropdowns",
+FilterKeybinds = "Keybinds",
+FilterScriptCards = "Script cards",
 ConfirmCloseTitle = "Are you sure you want to close the window?",
 Cancel = "Cancel",
 ConfirmSaveTitle = "Save?",
@@ -7716,6 +7722,9 @@ function LV.BuildSearchWindow(topBox: TextBox)
 		{ Kind = "ColorPicker", Label = Tr("FilterColorPickers") },
 		{ Kind = "TextBox", Label = Tr("FilterTextBoxes") },
 		{ Kind = "Slider", Label = Tr("FilterSliders") },
+		{ Kind = "Dropdown", Label = Tr("FilterDropdowns") },
+		{ Kind = "Keybind", Label = Tr("FilterKeybinds") },
+		{ Kind = "ScriptCard", Label = Tr("FilterScriptCards") },
 	}
 	local filters: { [string]: boolean } = {}
 	for _, fk in ipairs(FILTER_KINDS) do
@@ -8395,7 +8404,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 						end
 					end))
 
-				elseif item.Kind == "Button" then
+				elseif item.Kind == "Button" or item.Kind == "ScriptCard" then
 					local clickIconBtn = Instance.new("TextButton")
 					clickIconBtn.Size = UDim2.new(0, 26, 0, 22)
 					clickIconBtn.Position = UDim2.new(1, -34, 0.5, -11)
@@ -8423,7 +8432,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					playMiniImg.ZIndex = 60
 					playMiniImg.Parent = clickIconBtn
 					-- same click icon as the real Button elements, so it is clear this row is a button
-					ApplyIconToImageLabel(playMiniImg, "mouse-pointer-click", "lucide")
+					ApplyIconToImageLabel(playMiniImg, item.Kind == "ScriptCard" and "play" or "mouse-pointer-click", "lucide")
 					clickIconBtn.MouseEnter:Connect(function()
 						TweenService:Create(playMiniImg, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 							ImageColor3 = ThemeState.AccentLine,
@@ -8444,6 +8453,44 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					end
 					clickIconBtn.MouseButton1Click:Connect(FireBtn)
 					rowHit.MouseButton1Click:Connect(FireBtn)
+
+				elseif item.Kind == "Dropdown" or item.Kind == "Keybind" then
+					-- shows the current value (selected option / key); choosing the row goes to the element and opens it there
+					local chipW = 116
+					rowLbl.Size = UDim2.new(1, -(chipW + 20), 1, 0)
+
+					local valueChip = Instance.new("TextButton")
+					valueChip.Size = UDim2.new(0, chipW, 0, 22)
+					valueChip.Position = UDim2.new(1, -(chipW + 8), 0.5, -11)
+					valueChip.BackgroundColor3 = CHIP
+					valueChip.BackgroundTransparency = 0.15
+					valueChip.Text = tostring(item.GetText and item.GetText() or "")
+					valueChip.TextColor3 = TXT
+					valueChip.Font = Enum.Font.GothamBold
+					valueChip.TextSize = 10
+					valueChip.TextTruncate = Enum.TextTruncate.AtEnd
+					valueChip.AutoButtonColor = false
+					valueChip.ZIndex = 59
+					valueChip.Parent = rowFrame
+
+					local vcCorner = Instance.new("UICorner")
+					vcCorner.CornerRadius = UDim.new(0, 8)
+					vcCorner.Parent = valueChip
+					local vcPad = Instance.new("UIPadding")
+					vcPad.PaddingLeft = UDim.new(0, 6)
+					vcPad.PaddingRight = UDim.new(0, 6)
+					vcPad.Parent = valueChip
+					LV.ApplyHoverBrighten(valueChip, valueChip, function()
+						return CHIP
+					end, 0.18, 0.15)
+
+					local function GoToElement()
+						if type(item.Activate) == "function" then
+							item.Activate()
+						end
+					end
+					valueChip.MouseButton1Click:Connect(GoToElement)
+					rowHit.MouseButton1Click:Connect(GoToElement)
 
 				elseif item.Kind == "TextBox" then
 					local actW = item.Action and 50 or 0
@@ -14875,7 +14922,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 
 		SearchableElements[#SearchableElements + 1] = {
 			Name = titleText,
-			Kind = "Button",
+			Kind = "ScriptCard",
 			Activate = function()
 				selectTabFn()
 				Run()
@@ -15270,7 +15317,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		end
 
 		local listening = false
-		KeyBtn.MouseButton1Click:Connect(function()
+		local function StartListening()
 			if listening or LV.IsBlockedByOverlay(KeyBtn) then
 				return
 			end
@@ -15289,7 +15336,8 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 					SetKey(result, true)
 				end
 			end)
-		end)
+		end
+		KeyBtn.MouseButton1Click:Connect(StartListening)
 
 		local ctrl = {
 			Name = KbText,
@@ -15313,6 +15361,27 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		}
 		LV.RegisterSaveable(ctrl, KbConfig)
 		KeybindControllers[#KeybindControllers + 1] = ctrl
+
+		-- Searchable (the library's own keybinds are left out, and so is a device without keyboard, where the element is hidden).
+		-- Choosing it from the search goes to its tab and starts listening for a new key there.
+		if not ctrl.IsSystemKeybind and LV.HasKeyboard then
+			SearchableElements[#SearchableElements + 1] = {
+				Name = KbText,
+				Kind = "Keybind",
+				GetText = function()
+					return currentCombo and LV.ComboToString(currentCombo, " + ") or Tr("KeybindNone")
+				end,
+				Activate = function()
+					selectTabFn()
+					LV.SetSearchDropdownVisible(false)
+					task.delay(0.3, function()
+						if KbFrame.Parent then
+							StartListening()
+						end
+					end)
+				end,
+			}
+		end
 		return ctrl
 	end
 
@@ -16347,6 +16416,27 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		}
 		LV.RegisterSaveable(dropCtrl, DropConfig)
 		DropdownControllers[#DropdownControllers + 1] = dropCtrl
+
+		-- Searchable (the library's own dropdowns, like the config list, are left out).
+		-- Choosing it from the search goes to its tab and opens it there.
+		if not IsSystemDropdown then
+			SearchableElements[#SearchableElements + 1] = {
+				Name = DropTitle,
+				Kind = "Dropdown",
+				GetText = function()
+					return FormatSelectedHeader()
+				end,
+				Activate = function()
+					selectTabFn()
+					LV.SetSearchDropdownVisible(false)
+					task.delay(0.3, function()
+						if Wrapper.Parent then
+							ToggleDropdown(true)
+						end
+					end)
+				end,
+			}
+		end
 
 		return dropCtrl
 	end
