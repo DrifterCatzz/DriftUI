@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.27
+-- ELGATO UI LIBRARY - V5.28
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -14,7 +14,7 @@ local Players = game:GetService("Players")
 
 local LocalPlayer = Players.LocalPlayer
 local ElGatoLib = {}
-ElGatoLib.BuildTag = "V4.91-MultiInstance"
+ElGatoLib.BuildTag = "V5.28"
 ElGatoLib.Name = "ElGatoUI"
 ElGatoLib.LoadAnimation = true
 ElGatoLib.ExecuteAnimation = nil
@@ -8454,8 +8454,136 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					clickIconBtn.MouseButton1Click:Connect(FireBtn)
 					rowHit.MouseButton1Click:Connect(FireBtn)
 
-				elseif item.Kind == "Dropdown" or item.Kind == "Keybind" then
-					-- shows the current value (selected option / key); choosing the row goes to the element and opens it there
+				elseif item.Kind == "Dropdown" then
+					-- Works like the dropdown of its tab: the row opens its option list right here, a click chooses an option
+					-- (the list stays open, a multiple dropdown keeps toggling its checks, and clicking the chosen option of a
+					-- single dropdown clears it) and the chip shows the current value.
+					local HEAD_H = 32
+					local OPT_H = 26
+					local chipW = 116
+					local dropOptions = item.GetOptions and item.GetOptions() or {}
+					local listH = math.max(1, #dropOptions) * (OPT_H + 4)
+					local inlineOpen = false
+
+					rowFrame.ClipsDescendants = true
+					rowLbl.Size = UDim2.new(1, -(chipW + 20), 0, HEAD_H)
+					rowHit.Size = UDim2.new(1, 0, 0, HEAD_H)
+
+					local dropChip = Instance.new("TextButton")
+					dropChip.Size = UDim2.new(0, chipW, 0, 22)
+					dropChip.Position = UDim2.new(1, -(chipW + 8), 0, 5)
+					dropChip.BackgroundColor3 = CHIP
+					dropChip.BackgroundTransparency = 0.15
+					dropChip.TextColor3 = TXT
+					dropChip.Font = Enum.Font.GothamBold
+					dropChip.TextSize = 10
+					dropChip.TextTruncate = Enum.TextTruncate.AtEnd
+					dropChip.AutoButtonColor = false
+					dropChip.ZIndex = 59
+					dropChip.Parent = rowFrame
+					local dcCorner = Instance.new("UICorner")
+					dcCorner.CornerRadius = UDim.new(0, 8)
+					dcCorner.Parent = dropChip
+					local dcPad = Instance.new("UIPadding")
+					dcPad.PaddingLeft = UDim.new(0, 6)
+					dcPad.PaddingRight = UDim.new(0, 6)
+					dcPad.Parent = dropChip
+					LV.ApplyHoverBrighten(dropChip, dropChip, function()
+						return CHIP
+					end, 0.18, 0.15)
+
+					local optList = Instance.new("Frame")
+					optList.Position = UDim2.new(0, 8, 0, HEAD_H + 2)
+					optList.Size = UDim2.new(1, -16, 0, listH)
+					optList.BackgroundTransparency = 1
+					optList.ZIndex = 58
+					optList.Parent = rowFrame
+					local optLayout = Instance.new("UIListLayout")
+					optLayout.Padding = UDim.new(0, 4)
+					optLayout.SortOrder = Enum.SortOrder.LayoutOrder
+					optLayout.Parent = optList
+
+					local function RefreshInline()
+						dropChip.Text = tostring(item.GetText and item.GetText() or "") .. (inlineOpen and "  ^" or "  v")
+						for _, optBtn in ipairs(optList:GetChildren()) do
+							if optBtn:IsA("TextButton") then
+								local isSel = item.IsSelected and item.IsSelected(optBtn:GetAttribute("OptionValue")) or false
+								optBtn.BackgroundColor3 = isSel and ThemeState.AccentLine or ThemeState.SubCardBg
+								local chk = optBtn:FindFirstChild("MultiCheck")
+								if chk and chk:IsA("ImageLabel") then
+									chk.Visible = isSel
+								end
+							end
+						end
+					end
+
+					if #dropOptions == 0 then
+						local emptyLbl = Instance.new("TextLabel")
+						emptyLbl.Size = UDim2.new(1, 0, 0, OPT_H)
+						emptyLbl.BackgroundTransparency = 1
+						emptyLbl.Text = tostring(item.EmptyText or "-")
+						emptyLbl.TextColor3 = MUTED
+						emptyLbl.Font = Enum.Font.GothamMedium
+						emptyLbl.TextSize = 11
+						emptyLbl.ZIndex = 59
+						emptyLbl.Parent = optList
+					end
+					for _, opt in ipairs(dropOptions) do
+						local optBtn = Instance.new("TextButton")
+						optBtn.Size = UDim2.new(1, 0, 0, OPT_H)
+						optBtn.BackgroundColor3 = ThemeState.SubCardBg
+						optBtn.BackgroundTransparency = LV.cardTransp
+						optBtn.Text = "  " .. tostring(opt)
+						optBtn.TextColor3 = ThemeState.TextColor
+						optBtn.Font = Enum.Font.GothamMedium
+						optBtn.TextSize = 11
+						optBtn.TextXAlignment = Enum.TextXAlignment.Left
+						optBtn.AutoButtonColor = false
+						optBtn.ZIndex = 59
+						optBtn:SetAttribute("OptionValue", tostring(opt))
+						optBtn.Parent = optList
+						local obCorner = Instance.new("UICorner")
+						obCorner.CornerRadius = UDim.new(0, 10)
+						obCorner.Parent = optBtn
+
+						if item.IsMulti then
+							local checkIcon = Instance.new("ImageLabel")
+							checkIcon.Name = "MultiCheck"
+							checkIcon.Size = UDim2.new(0, 14, 0, 14)
+							checkIcon.Position = UDim2.new(1, -22, 0.5, -7)
+							checkIcon.BackgroundTransparency = 1
+							checkIcon.ImageColor3 = ThemeState.TextColor
+							checkIcon.Visible = false
+							checkIcon.ZIndex = 60
+							checkIcon.Parent = optBtn
+							ApplyIconToImageLabel(checkIcon, "check", "lucide")
+						end
+
+						LV.ApplyHoverBrighten(optBtn, optBtn, function()
+							local isSel = item.IsSelected and item.IsSelected(optBtn:GetAttribute("OptionValue")) or false
+							return isSel and ThemeState.AccentLine or ThemeState.SubCardBg
+						end, 0.16, 0.15)
+						optBtn.MouseButton1Click:Connect(function()
+							if item.Choose then
+								item.Choose(opt)
+							end
+							RefreshInline()
+						end)
+					end
+					RefreshInline()
+
+					local function ToggleInline()
+						inlineOpen = not inlineOpen
+						RefreshInline()
+						TweenService:Create(rowFrame, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+							Size = UDim2.new(1, 0, 0, inlineOpen and (HEAD_H + 2 + listH + 6) or HEAD_H),
+						}):Play()
+					end
+					dropChip.MouseButton1Click:Connect(ToggleInline)
+					rowHit.MouseButton1Click:Connect(ToggleInline)
+
+				elseif item.Kind == "Keybind" then
+					-- shows the current key; choosing the row goes to the element and starts listening for a new key there
 					local chipW = 116
 					rowLbl.Size = UDim2.new(1, -(chipW + 20), 1, 0)
 
@@ -16418,13 +16546,25 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		DropdownControllers[#DropdownControllers + 1] = dropCtrl
 
 		-- Searchable (the library's own dropdowns, like the config list, are left out).
-		-- Choosing it from the search goes to its tab and opens it there.
+		-- In the search it opens its option list right in the result and works like the dropdown of its tab.
 		if not IsSystemDropdown then
 			SearchableElements[#SearchableElements + 1] = {
 				Name = DropTitle,
 				Kind = "Dropdown",
 				GetText = function()
 					return FormatSelectedHeader()
+				end,
+				-- what the search needs to show this dropdown's options and pick one the same way the tab does
+				IsMulti = IsMulti,
+				EmptyText = EmptyText,
+				GetOptions = function()
+					return Options
+				end,
+				IsSelected = function(opt: any)
+					return IsOptionSelected(opt)
+				end,
+				Choose = function(opt: any)
+					SelectOption(opt, true, true)
 				end,
 				Activate = function()
 					selectTabFn()
