@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.28
+-- ELGATO UI LIBRARY - V5.29
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -14,7 +14,7 @@ local Players = game:GetService("Players")
 
 local LocalPlayer = Players.LocalPlayer
 local ElGatoLib = {}
-ElGatoLib.BuildTag = "V5.28"
+ElGatoLib.BuildTag = "V5.29"
 ElGatoLib.Name = "ElGatoUI"
 ElGatoLib.LoadAnimation = true
 ElGatoLib.ExecuteAnimation = nil
@@ -3724,6 +3724,122 @@ end
 
 -- Assigned further below (light effect that follows the cursor)
 local AttachCursorGlow: ((GuiObject, GuiObject) -> ())? = nil
+
+-- ==========================================
+-- LIQUID GLASS KNOB (iOS style) used by switches and sliders.
+-- Idle: a solid white pill with a soft shadow. While pressed / moving: it grows, turns into translucent glass
+-- (the track color shows through it, thin bright rim, darker bands near the top and bottom edge) and when it
+-- settles it goes back to solid white.
+--   local k = LV.CreateGlassKnob(parent, { Idle = Vector2.new(28, 20), Glass = Vector2.new(40, 28), GetPos = function(glass) return UDim2... end, ZIndex = 12 })
+--   k.Frame / k.SetGlass(true|false) / k.Apply(duration, style) / k.IsGlass()
+-- ==========================================
+function LV.CreateGlassKnob(parent: GuiObject, cfg: any): any
+	local idle: Vector2 = cfg.Idle
+	local glassSz: Vector2 = cfg.Glass
+	local getPos: (boolean) -> UDim2 = cfg.GetPos
+	local z: number = cfg.ZIndex or 12
+	local isGlass = false
+
+	local knob = Instance.new("Frame")
+	knob.Name = "GlassKnob"
+	knob.AnchorPoint = Vector2.new(0.5, 0.5)
+	knob.Size = UDim2.fromOffset(idle.X, idle.Y)
+	knob.Position = getPos(false)
+	knob.BackgroundColor3 = Color3.new(1, 1, 1)
+	knob.BackgroundTransparency = 0.02
+	knob.BorderSizePixel = 0
+	knob.ZIndex = z
+	knob.Parent = parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(1, 0)
+	corner.Parent = knob
+
+	-- soft drop shadow (only while solid)
+	local shadow = Instance.new("Frame")
+	shadow.Name = "KnobShadow"
+	shadow.AnchorPoint = Vector2.new(0.5, 0.5)
+	shadow.Position = UDim2.new(0.5, 0, 0.5, 1.5)
+	shadow.Size = UDim2.new(1, 3, 1, 3)
+	shadow.BackgroundColor3 = Color3.new(0, 0, 0)
+	shadow.BackgroundTransparency = 0.78
+	shadow.BorderSizePixel = 0
+	shadow.ZIndex = z - 1
+	shadow.Parent = knob
+	local shadowCorner = Instance.new("UICorner")
+	shadowCorner.CornerRadius = UDim.new(1, 0)
+	shadowCorner.Parent = shadow
+
+	-- bright rim of the glass
+	local rim = Instance.new("UIStroke")
+	rim.Color = Color3.new(1, 1, 1)
+	rim.Thickness = 1.4
+	rim.Transparency = 1
+	rim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	rim.Parent = knob
+
+	-- vertical sheen: lighter at the top, clear in the middle, a little lighter at the bottom
+	local sheen = Instance.new("UIGradient")
+	sheen.Rotation = 90
+	sheen.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(0.5, 0.18),
+		NumberSequenceKeypoint.new(1, 0.04),
+	})
+	sheen.Parent = knob
+
+	-- darker thin bands inside, near the top and bottom edges (refraction look)
+	local function MakeBand(top: boolean): Frame
+		local b = Instance.new("Frame")
+		b.Name = top and "BandTop" or "BandBottom"
+		b.AnchorPoint = Vector2.new(0.5, top and 0 or 1)
+		b.Position = UDim2.new(0.5, 0, top and 0 or 1, top and 2 or -2)
+		b.Size = UDim2.new(0.6, 0, 0, 2)
+		b.BackgroundColor3 = Color3.fromRGB(30, 30, 34)
+		b.BackgroundTransparency = 1
+		b.BorderSizePixel = 0
+		b.ZIndex = z + 1
+		b.Parent = knob
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(1, 0)
+		c.Parent = b
+		return b
+	end
+	local bandTop, bandBottom = MakeBand(true), MakeBand(false)
+
+	local obj: any = { Frame = knob }
+
+	function obj.Apply(duration: number?, style: Enum.EasingStyle?, dir: Enum.EasingDirection?)
+		local d = duration or 0.22
+		local info = TweenInfo.new(d, style or Enum.EasingStyle.Quint, dir or Enum.EasingDirection.Out)
+		local sz = isGlass and glassSz or idle
+		TweenService:Create(knob, info, {
+			Size = UDim2.fromOffset(sz.X, sz.Y),
+			Position = getPos(isGlass),
+		}):Play()
+	end
+
+	function obj.SetGlass(on: boolean)
+		on = on == true
+		if on == isGlass then
+			return
+		end
+		isGlass = on
+		local info = TweenInfo.new(on and 0.2 or 0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+		obj.Apply(on and 0.2 or 0.28)
+		TweenService:Create(knob, info, { BackgroundTransparency = on and 0.62 or 0.02 }):Play()
+		TweenService:Create(rim, info, { Transparency = on and 0.28 or 1 }):Play()
+		TweenService:Create(shadow, info, { BackgroundTransparency = on and 1 or 0.78 }):Play()
+		TweenService:Create(bandTop, info, { BackgroundTransparency = on and 0.55 or 1 }):Play()
+		TweenService:Create(bandBottom, info, { BackgroundTransparency = on and 0.55 or 1 }):Play()
+	end
+
+	function obj.IsGlass(): boolean
+		return isGlass
+	end
+
+	return obj
+end
 
 function LV.ApplyHoverBrighten(
 	clickableObj: GuiObject?,
@@ -15122,7 +15238,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		end
 
 		local Label = Instance.new("TextLabel")
-		Label.Size = UDim2.new(1, -(lblX + 6 + (showKeybind and 110 or 58)), 1, 0)
+		Label.Size = UDim2.new(1, -(lblX + 6 + (showKeybind and 118 or 66)), 1, 0)
 		Label.Position = UDim2.new(0, lblX, 0, 0)
 		Label.BackgroundTransparency = 1
 		Label.Text = TglText
@@ -15166,9 +15282,10 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			return State and ThemeState.AccentLine or ThemeState.SidebarCard
 		end
 
+		local SW_W, SW_H = 46, 26
 		local SwitchBg = Instance.new("TextButton")
-		SwitchBg.Size = UDim2.new(0, 38, 0, 20)
-		SwitchBg.Position = UDim2.new(1, -48, 0, 8)
+		SwitchBg.Size = UDim2.new(0, SW_W, 0, SW_H)
+		SwitchBg.Position = UDim2.new(1, -(SW_W + 10), 0, 5)
 		SwitchBg.BackgroundColor3 = GetSwitchBaseColor()
 		SwitchBg.BackgroundTransparency = math.clamp(LV.cardTransp + 0.15, 0.15, 0.85)
 		SwitchBg.Text = ""
@@ -15181,17 +15298,43 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		SwitchCorner.Parent = SwitchBg
 		LV.ApplyHoverBrighten(SwitchBg, SwitchBg, GetSwitchBaseColor, 0.18, 0.15)
 
-		local Knob = Instance.new("Frame")
-		Knob.Size = UDim2.new(0, 16, 0, 16)
-		Knob.Position = State and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8)
-		Knob.BackgroundColor3 = ThemeState.TextColor
-		Knob.BackgroundTransparency = 0.05
-		Knob.ZIndex = 10
-		Knob.Parent = SwitchBg
+		-- iOS liquid glass knob: solid white at rest, translucent glass (bigger) while pressed / sliding
+		local KNOB_IDLE, KNOB_GLASS = Vector2.new(28, 20), Vector2.new(40, 28)
+		local GlassKnob = LV.CreateGlassKnob(SwitchBg, {
+			Idle = KNOB_IDLE,
+			Glass = KNOB_GLASS,
+			ZIndex = 12,
+			GetPos = function(glass: boolean)
+				local w = glass and KNOB_GLASS.X or KNOB_IDLE.X
+				local edge = glass and 1 or 3
+				local cx = State and (SW_W - edge - w / 2) or (edge + w / 2)
+				return UDim2.new(0, cx, 0.5, 0)
+			end,
+		})
 
-		local KnobCorner = Instance.new("UICorner")
-		KnobCorner.CornerRadius = UDim.new(1, 0)
-		KnobCorner.Parent = Knob
+		-- glass stays while the switch is held and a little after it moved, then settles back to white
+		local knobPressing = false
+		local glassUntil = 0
+		local function RefreshGlass()
+			GlassKnob.SetGlass(knobPressing or os.clock() < glassUntil)
+		end
+		local function PulseGlass(seconds: number)
+			glassUntil = os.clock() + seconds
+			RefreshGlass()
+			task.delay(seconds + 0.03, RefreshGlass)
+		end
+		SwitchBg.MouseButton1Down:Connect(function()
+			if not LV.IsBlockedByOverlay(SwitchBg) then
+				knobPressing = true
+				RefreshGlass()
+			end
+		end)
+		LV.TrackConn(UserInputService.InputEnded:Connect(function(inp)
+			if knobPressing and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
+				knobPressing = false
+				task.delay(0.05, RefreshGlass)
+			end
+		end))
 
 		LV.BindTheme(function()
 			ToggleFrame.BackgroundColor3 = ThemeState.CardBg
@@ -15202,15 +15345,14 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			KeyBtn.BackgroundColor3 = ThemeState.SubCardBg
 			KeyBtn.TextColor3 = ThemeState.MutedText
 			SwitchBg.BackgroundColor3 = GetSwitchBaseColor()
-			Knob.BackgroundColor3 = ThemeState.TextColor
 		end)
 
 		local function ApplyState(newState: boolean, fireCallback: boolean)
 			State = not not newState
 			local targetColor = GetSwitchBaseColor()
-			local targetPos = State and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8)
-			TweenService:Create(SwitchBg, TweenInfo.new(0.18), { BackgroundColor3 = targetColor }):Play()
-			TweenService:Create(Knob, TweenInfo.new(0.18), { Position = targetPos }):Play()
+			TweenService:Create(SwitchBg, TweenInfo.new(0.22), { BackgroundColor3 = targetColor }):Play()
+			PulseGlass(0.36)
+			GlassKnob.Apply(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 			if fireCallback then
 				Callback(State)
 			end
@@ -15220,7 +15362,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		local function FitKeyBtn()
 			local w = math.clamp(TextService:GetTextSize(KeyBtn.Text, 10, Enum.Font.GothamBold, Vector2.new(400, 22)).X + 16, 52, 190)
 			KeyBtn.Size = UDim2.new(0, w, 0, 22)
-			KeyBtn.Position = UDim2.new(1, -(54 + w), 0, 7)
+			KeyBtn.Position = UDim2.new(1, -(62 + w), 0, 7)
 		end
 
 		local keyHandle: any = nil
@@ -15598,8 +15740,17 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		end, 0.2, 0.15)
 
 		local initRatio = (maxVal > minVal) and ((curVal - minVal) / (maxVal - minVal)) or 0
+		-- the thumb center travels from THUMB_PAD to (width - THUMB_PAD), so the thumb never leaves the track
+		local THUMB_PAD = 14
+		local curRatio = initRatio
+		local function RatioToUDim(r: number): UDim
+			return UDim.new(r, THUMB_PAD * (1 - 2 * r))
+		end
 		local fill = Instance.new("Frame")
-		fill.Size = UDim2.new(initRatio, 0, 1, 0)
+		do
+			local u = RatioToUDim(initRatio)
+			fill.Size = UDim2.new(u.Scale, u.Offset, 1, 0)
+		end
 		fill.BackgroundColor3 = ThemeState.AccentLine
 		fill.BorderSizePixel = 0
 		fill.ZIndex = 10
@@ -15608,6 +15759,23 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		local fillCorner = Instance.new("UICorner")
 		fillCorner.CornerRadius = UDim.new(1, 0)
 		fillCorner.Parent = fill
+
+		-- iOS liquid glass thumb: solid white pill at rest, translucent glass while dragging
+		local ThumbKnob = LV.CreateGlassKnob(track, {
+			Idle = Vector2.new(28, 16),
+			Glass = Vector2.new(42, 24),
+			ZIndex = 12,
+			GetPos = function(_glass: boolean)
+				local u = RatioToUDim(curRatio)
+				return UDim2.new(u.Scale, u.Offset, 0.5, 0)
+			end,
+		})
+
+		local thumbPressing = false
+		local thumbGlassUntil = 0
+		local function RefreshThumbGlass()
+			ThumbKnob.SetGlass(thumbPressing or os.clock() < thumbGlassUntil)
+		end
 
 		local descStr = tostring(SldConfig.Description or "")
 		if descStr ~= "" then
@@ -15645,7 +15813,12 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			end
 			curVal = math.clamp(clamped, minVal, maxVal)
 			local normR = (maxVal > minVal) and ((curVal - minVal) / (maxVal - minVal)) or 0
-			TweenService:Create(fill, TweenInfo.new(0.08), { Size = UDim2.new(normR, 0, 1, 0) }):Play()
+			curRatio = normR
+			do
+				local u = RatioToUDim(normR)
+				TweenService:Create(fill, TweenInfo.new(0.08), { Size = UDim2.new(u.Scale, u.Offset, 1, 0) }):Play()
+			end
+			ThumbKnob.Apply(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 			if not valBox:IsFocused() then
 				valBox.Text = FormatSliderNumber(curVal)
 			end
@@ -15697,19 +15870,27 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 
 		local sliding = false
 		local function UpdateFromX(px: number)
-			local r = math.clamp((px - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X), 0, 1)
+			local r = math.clamp((px - track.AbsolutePosition.X - THUMB_PAD) / math.max(1, track.AbsoluteSize.X - 2 * THUMB_PAD), 0, 1)
 			QuantizeRatio(r)
 		end
 
 		track.InputBegan:Connect(function(inp)
 			if not LV.IsBlockedByOverlay(track) and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
 				sliding = true
+				thumbPressing = true
+				thumbGlassUntil = os.clock() + 0.3 -- a quick tap still shows the glass for a moment
+				RefreshThumbGlass()
 				UpdateFromX(inp.Position.X)
 			end
 		end)
 		LV.TrackConn(UserInputService.InputEnded:Connect(function(inp)
 			if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
 				sliding = false
+				if thumbPressing then
+					thumbPressing = false
+					RefreshThumbGlass()
+					task.delay(0.32, RefreshThumbGlass)
+				end
 			end
 		end))
 		LV.TrackConn(UserInputService.InputChanged:Connect(function(inp)
