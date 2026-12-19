@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.29
+-- ELGATO UI LIBRARY - V5.30
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -14,7 +14,7 @@ local Players = game:GetService("Players")
 
 local LocalPlayer = Players.LocalPlayer
 local ElGatoLib = {}
-ElGatoLib.BuildTag = "V5.29"
+ElGatoLib.BuildTag = "V5.30"
 ElGatoLib.Name = "ElGatoUI"
 ElGatoLib.LoadAnimation = true
 ElGatoLib.ExecuteAnimation = nil
@@ -3783,8 +3783,8 @@ function LV.CreateGlassKnob(parent: GuiObject, cfg: any): any
 	sheen.Rotation = 90
 	sheen.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0),
-		NumberSequenceKeypoint.new(0.5, 0.18),
-		NumberSequenceKeypoint.new(1, 0.04),
+		NumberSequenceKeypoint.new(0.5, 0.5),
+		NumberSequenceKeypoint.new(1, 0.2),
 	})
 	sheen.Parent = knob
 
@@ -3825,13 +3825,14 @@ function LV.CreateGlassKnob(parent: GuiObject, cfg: any): any
 			return
 		end
 		isGlass = on
-		local info = TweenInfo.new(on and 0.2 or 0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-		obj.Apply(on and 0.2 or 0.28)
-		TweenService:Create(knob, info, { BackgroundTransparency = on and 0.62 or 0.02 }):Play()
-		TweenService:Create(rim, info, { Transparency = on and 0.28 or 1 }):Play()
+		local info = TweenInfo.new(on and 0.18 or 0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+		obj.Apply(on and 0.18 or 0.22)
+		-- glass: almost clear (the track shows through), light rim, faint bands
+		TweenService:Create(knob, info, { BackgroundTransparency = on and 0.8 or 0.02 }):Play()
+		TweenService:Create(rim, info, { Transparency = on and 0.3 or 1 }):Play()
 		TweenService:Create(shadow, info, { BackgroundTransparency = on and 1 or 0.78 }):Play()
-		TweenService:Create(bandTop, info, { BackgroundTransparency = on and 0.55 or 1 }):Play()
-		TweenService:Create(bandBottom, info, { BackgroundTransparency = on and 0.55 or 1 }):Play()
+		TweenService:Create(bandTop, info, { BackgroundTransparency = on and 0.78 or 1 }):Play()
+		TweenService:Create(bandBottom, info, { BackgroundTransparency = on and 0.78 or 1 }):Play()
 	end
 
 	function obj.IsGlass(): boolean
@@ -15278,8 +15279,12 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			return ThemeState.SubCardBg
 		end, 0.18, 0.15)
 
+		-- iOS-like: neutral gray when off (clearly visible on any card), accent color when on
 		local function GetSwitchBaseColor()
-			return State and ThemeState.AccentLine or ThemeState.SidebarCard
+			return State and ThemeState.AccentLine or Color3.fromRGB(120, 120, 128)
+		end
+		local function GetSwitchTransparency()
+			return State and 0.08 or 0.55
 		end
 
 		local SW_W, SW_H = 46, 26
@@ -15287,7 +15292,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		SwitchBg.Size = UDim2.new(0, SW_W, 0, SW_H)
 		SwitchBg.Position = UDim2.new(1, -(SW_W + 10), 0, 5)
 		SwitchBg.BackgroundColor3 = GetSwitchBaseColor()
-		SwitchBg.BackgroundTransparency = math.clamp(LV.cardTransp + 0.15, 0.15, 0.85)
+		SwitchBg.BackgroundTransparency = GetSwitchTransparency()
 		SwitchBg.Text = ""
 		SwitchBg.AutoButtonColor = false
 		SwitchBg.ZIndex = 9
@@ -15299,7 +15304,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		LV.ApplyHoverBrighten(SwitchBg, SwitchBg, GetSwitchBaseColor, 0.18, 0.15)
 
 		-- iOS liquid glass knob: solid white at rest, translucent glass (bigger) while pressed / sliding
-		local KNOB_IDLE, KNOB_GLASS = Vector2.new(28, 20), Vector2.new(40, 28)
+		local KNOB_IDLE, KNOB_GLASS = Vector2.new(28, 20), Vector2.new(40, 30)
 		local GlassKnob = LV.CreateGlassKnob(SwitchBg, {
 			Idle = KNOB_IDLE,
 			Glass = KNOB_GLASS,
@@ -15350,9 +15355,12 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		local function ApplyState(newState: boolean, fireCallback: boolean)
 			State = not not newState
 			local targetColor = GetSwitchBaseColor()
-			TweenService:Create(SwitchBg, TweenInfo.new(0.22), { BackgroundColor3 = targetColor }):Play()
-			PulseGlass(0.36)
-			GlassKnob.Apply(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+			TweenService:Create(SwitchBg, TweenInfo.new(0.22), {
+				BackgroundColor3 = targetColor,
+				BackgroundTransparency = GetSwitchTransparency(),
+			}):Play()
+			PulseGlass(0.24)
+			GlassKnob.Apply(0.34, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 			if fireCallback then
 				Callback(State)
 			end
@@ -15763,7 +15771,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		-- iOS liquid glass thumb: solid white pill at rest, translucent glass while dragging
 		local ThumbKnob = LV.CreateGlassKnob(track, {
 			Idle = Vector2.new(28, 16),
-			Glass = Vector2.new(42, 24),
+			Glass = Vector2.new(40, 24),
 			ZIndex = 12,
 			GetPos = function(_glass: boolean)
 				local u = RatioToUDim(curRatio)
