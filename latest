@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.41
+-- ELGATO UI LIBRARY - V5.42
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -14,7 +14,7 @@ local Players = game:GetService("Players")
 
 local LocalPlayer = Players.LocalPlayer
 local ElGatoLib = {}
-ElGatoLib.BuildTag = "V5.41"
+ElGatoLib.BuildTag = "V5.42"
 ElGatoLib.Name = "ElGatoUI"
 ElGatoLib.LoadAnimation = true
 ElGatoLib.ExecuteAnimation = nil
@@ -4726,19 +4726,14 @@ end
 
 function LV.PlayWindowOpenAnimation()
 	LV.visibilityAnimToken += 1
-	if not LV.MainFrame.Visible then
-		visP = 0
-		LV.ApplyVisibilityVisual()
-		LV.MainFrame.Visible = true
-	end
 	-- It was hidden with the orb animation: the orb comes out of the FloatingButton, flies back to where the window was and
-	-- grows into the window (the real window grows with it). Nothing else is animated meanwhile.
+	-- grows into the window (the real window grows with it). The real window stays completely hidden (Visible = false)
+	-- until the orb has arrived and starts to grow: nothing of the window shows up while the orb is still travelling.
 	if LV.hiddenByOrb then
 		LV.hiddenByOrb = false
 		if LV.Orb and LV.Orb.CanPlay() then
 			LV.hiddenByMinimize = false
 			visInfo, visOnDone = nil, nil -- stop a hide fade that was still running
-			LV.MainFrame.Visible = true -- invisible until the orb has grown (the orb drives its opacity)
 			local showToken = LV.visibilityAnimToken
 			LV.Orb.PlayShow(function()
 				if showToken ~= LV.visibilityAnimToken then
@@ -4750,6 +4745,11 @@ function LV.PlayWindowOpenAnimation()
 			return
 		end
 		LV.BlurSuppressed = false
+	end
+	if not LV.MainFrame.Visible then
+		visP = 0
+		LV.ApplyVisibilityVisual()
+		LV.MainFrame.Visible = true
 	end
 	if LV.hiddenByMinimize then
 		LV.hiddenByMinimize = false
@@ -4784,7 +4784,8 @@ end
 function LV.PlayWindowHideAnimation(viaMinimize: boolean?)
 	LV.visibilityAnimToken += 1
 	local myToken = LV.visibilityAnimToken
-	if not LV.MainFrame.Visible then
+	-- (while the orb is still coming out the real window is not visible yet, but the orb can turn back to the button)
+	if not LV.MainFrame.Visible and not (LV.Orb and LV.Orb.IsActive()) then
 		return
 	end
 	local info = LV.HIDE_INFO
@@ -4880,6 +4881,11 @@ LV.Orb = (function()
 		local mf = LV.MainFrame
 		local sc = math.max(LV.MainScale.Scale, 0.01)
 		return mf.AbsolutePosition + mf.AbsoluteSize / 2 - Origin(), mf.AbsoluteSize / sc
+	end
+
+	-- true while the orb is on screen (travelling or growing)
+	function O.IsActive(): boolean
+		return cur.active
 	end
 
 	function O.CanPlay(): boolean
@@ -5151,7 +5157,8 @@ LV.Orb = (function()
 		end
 		local W, H = winSize.X, winSize.Y
 		LV.visW, LV.visH = W, H
-		LV.DriveVisibility(0.05, 0) -- the window is there but invisible while the orb comes out and flies
+		LV.DriveVisibility(0.05, 0)
+		LV.MainFrame.Visible = false -- the window is completely hidden while the orb comes out and flies (nothing tiny shows up)
 
 		local startPos = had and c0 or ButtonCenter() or winCenter
 		local startSize = had and s0 or Vector2.new(8, 8)
@@ -5183,6 +5190,11 @@ LV.Orb = (function()
 			Place(pos.X, pos.Y, w, h, radius, bgT, strokeT, reveal)
 
 			if gu > 0 then
+				-- the orb has arrived and starts to grow: now the real window appears and grows with it
+				if not LV.MainFrame.Visible then
+					LV.DriveVisibility(s, 0)
+					LV.MainFrame.Visible = true
+				end
 				LV.DriveVisibility(s, reveal)
 			end
 
