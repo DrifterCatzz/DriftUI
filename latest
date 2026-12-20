@@ -32,6 +32,17 @@ local Translations = {
 es = {
 Loading = "Cargando...",
 SearchPlaceholder = "Buscar...",
+ThemePresets = "Temas predeterminados",
+PresetDefault = "ElGato (original)",
+PresetEmerald = "Esmeralda",
+PresetDiamond = "Diamante",
+PresetRuby = "Rubí",
+PresetSapphire = "Zafiro",
+PresetAmethyst = "Amatista",
+PresetAmber = "Ámbar",
+PresetSakura = "Sakura",
+PresetMidnight = "Medianoche",
+PresetSnow = "Nieve",
 NoResults = "Sin resultados",
 SearchHistory = "Historial",
 SearchHistoryEmpty = "Todavía no buscaste nada",
@@ -276,6 +287,17 @@ KeybindNone = "Ninguna",
 en = {
 Loading = "Loading...",
 SearchPlaceholder = "Search...",
+ThemePresets = "Preset themes",
+PresetDefault = "ElGato (original)",
+PresetEmerald = "Emerald",
+PresetDiamond = "Diamond",
+PresetRuby = "Ruby",
+PresetSapphire = "Sapphire",
+PresetAmethyst = "Amethyst",
+PresetAmber = "Amber",
+PresetSakura = "Sakura",
+PresetMidnight = "Midnight",
+PresetSnow = "Snow",
 NoResults = "No results",
 SearchHistory = "History",
 SearchHistoryEmpty = "No searches yet",
@@ -14823,8 +14845,8 @@ LV.Tooltip = (function()
 		f.Name = "ElGatoTooltip"
 		f.AutomaticSize = Enum.AutomaticSize.XY
 		f.Size = UDim2.new(0, 0, 0, 0)
-		f.BackgroundColor3 = ThemeState.WindowBg
-		f.BackgroundTransparency = 0.06
+		f.BackgroundColor3 = ThemeState.CardBg
+		f.BackgroundTransparency = 0
 		f.BorderSizePixel = 0
 		f.Visible = false
 		f.ZIndex = 300
@@ -14835,8 +14857,10 @@ LV.Tooltip = (function()
 		corner.Parent = f
 
 		local stroke = Instance.new("UIStroke")
-		stroke.Thickness = 1
-		stroke.Transparency = 0.6
+		stroke.Thickness = 1.2
+		stroke.Transparency = 0.25
+		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		stroke.Color = ThemeState.AccentLine
 		stroke.Parent = f
 		tipStroke = stroke
 
@@ -14904,8 +14928,8 @@ LV.Tooltip = (function()
 			return
 		end
 		Build()
-		tipFrame.BackgroundColor3 = ThemeState.WindowBg
-		tipStroke.Color = ThemeState.MutedText
+		tipFrame.BackgroundColor3 = ThemeState.CardBg
+		tipStroke.Color = ThemeState.AccentLine
 		tipLabel.TextColor3 = ThemeState.TextColor
 		tipLabel.Text = text
 		tipFrame.GroupTransparency = 1
@@ -14929,6 +14953,29 @@ LV.Tooltip = (function()
 		return p == LV.ScreenGui
 	end
 
+	-- false when the cursor is outside a parent that clips its children (collapsed section, scrolled list, dropdown):
+	-- such an element is not really visible there, so it must not steal the hover from the one that is
+	local function PointerClipped(inst: GuiObject, origin: Vector2): boolean
+		local m = UserInputService:GetMouseLocation()
+		local x = m.X - origin.X
+		local y = m.Y - origin.Y
+		local p: Instance? = inst.Parent
+		while p and p ~= LV.ScreenGui do
+			if p:IsA("GuiObject") then
+				local g = p :: any
+				if g:IsA("ScrollingFrame") or g:IsA("CanvasGroup") or g.ClipsDescendants then
+					local pos = g.AbsolutePosition
+					local size = g.AbsoluteSize
+					if x < pos.X or x > pos.X + size.X or y < pos.Y or y > pos.Y + size.Y then
+						return true
+					end
+				end
+			end
+			p = p.Parent
+		end
+		return false
+	end
+
 	local acc = 0
 	LV.TrackConn(RunService.RenderStepped:Connect(function(dt: number)
 		if shown then
@@ -14940,6 +14987,15 @@ LV.Tooltip = (function()
 		end
 		acc = 0
 
+		-- window hidden / disabled: nothing to show
+		if not LV.ScreenGui.Enabled then
+			if shown then
+				Hide()
+			end
+			hoverEntry = nil
+			return
+		end
+
 		local origin = LV.GetGuiOriginOffset()
 		local best: any = nil
 		local bestArea = math.huge
@@ -14950,7 +15006,7 @@ LV.Tooltip = (function()
 				table.remove(entries, i)
 			elseif PointerIsOverGui(inst, origin) then
 				local area = inst.AbsoluteSize.X * inst.AbsoluteSize.Y
-				if area < bestArea and ChainVisible(inst) and not LV.IsBlockedByOverlay(inst) then
+				if area < bestArea and ChainVisible(inst) and not PointerClipped(inst, origin) and not LV.IsBlockedByOverlay(inst) then
 					best = e
 					bestArea = area
 				end
@@ -14975,8 +15031,20 @@ LV.Tooltip = (function()
 		end
 	end))
 
+	LV.TrackConn(UserInputService.InputEnded:Connect(function(input: InputObject)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			if suppressed then
+				suppressed = false
+				hoverSince = os.clock() + 0.4 -- a short extra pause before it shows again
+			end
+		end
+	end))
+
 	function Tip.Attach(inst: GuiObject, cfg: any)
-		local text = type(cfg) == "table" and cfg.Tooltip or nil
+		local text = nil
+		if type(cfg) == "table" then
+			text = cfg.Tooltip or cfg.ToolTip or cfg.tooltip or cfg.Hint
+		end
 		if inst == nil or text == nil or text == "" then
 			return
 		end
@@ -17173,7 +17241,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		local optionH = 30
 		local closedH = 38
 		local searchH = 28
-		local searchOffset = HasSearchBar and (searchH + 6) or 0 -- space the search bar takes above the options
+		local searchOffset = HasSearchBar and (searchH + 10) or 0 -- space the search bar + divider take above the options
 		local SearchQuery = ""
 		local openH = closedH + searchOffset + (#Options * (optionH + 4)) + 8
 
@@ -17329,6 +17397,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		local SearchFrame: any = nil
 		local SearchIcon: any = nil
 		local SearchBox: any = nil
+		local SearchDivider: any = nil
 		if HasSearchBar then
 			SearchFrame = Instance.new("Frame")
 			SearchFrame.Name = "DropdownSearchBar"
@@ -17373,6 +17442,17 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			LV.ApplyHoverBrighten(SearchBox, SearchFrame, function()
 				return ThemeState.SubCardBg
 			end, 0.14, 0.15)
+
+			-- Divider line between the search bar and the results
+			SearchDivider = Instance.new("Frame")
+			SearchDivider.Name = "DropdownSearchDivider"
+			SearchDivider.Size = UDim2.new(1, -16, 0, 1)
+			SearchDivider.Position = UDim2.new(0, 8, 0, closedH + 2 + searchH + 4)
+			SearchDivider.BackgroundColor3 = ThemeState.MutedText
+			SearchDivider.BackgroundTransparency = 0.65
+			SearchDivider.BorderSizePixel = 0
+			SearchDivider.ZIndex = 9
+			SearchDivider.Parent = Wrapper
 		end
 
 		-- Shown instead of the options when the search matches nothing
@@ -17423,6 +17503,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			if SearchFrame then
 				SearchFrame.BackgroundColor3 = ThemeState.SubCardBg
 				SearchIcon.ImageColor3 = ThemeState.MutedText
+				SearchDivider.BackgroundColor3 = ThemeState.MutedText
 				SearchBox.PlaceholderColor3 = ThemeState.MutedText
 				SearchBox.TextColor3 = ThemeState.TextColor
 			end
@@ -17733,6 +17814,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		secHeaderBtn.AutoButtonColor = false
 		secHeaderBtn.ZIndex = 9
 		secHeaderBtn.Parent = secWrapper
+		LV.AttachTooltip(secHeaderBtn, SecConfig)
 		LV.ApplyHoverBrighten(secHeaderBtn, secWrapper, function()
 			return ThemeState.SubCardBg
 		end, 0.14, 0.15)
@@ -18740,6 +18822,180 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 		end
 
 		if themesSub then
+			-- PRESET THEMES: ready-made themes, applied as soon as one is picked (they are not saved unless you create a theme)
+			do
+				-- rgb triplets (0-255) -> the saved-theme format that LV.ApplyThemeData reads
+				local function Make(p: { [string]: { number } })
+					local t: { [string]: any } = {}
+					for key, rgb in pairs(p) do
+						t[key] = { R = rgb[1] / 255, G = rgb[2] / 255, B = rgb[3] / 255 }
+					end
+					t.IconColor = t.IconColor or t.TextColor
+					t.MinBtnBg = t.MinBtnBg or t.SidebarCard
+					t.CloseBtnBg = t.CloseBtnBg or t.SidebarCard
+					t.PopupBg = t.PopupBg or t.WindowBg
+					return t
+				end
+
+				local presets: { { Key: string, Data: any } } = {
+					{ Key = "PresetDefault", Data = nil }, -- the library's own theme
+					{
+						Key = "PresetEmerald",
+						Data = Make({
+							WindowBg = { 18, 34, 28 },
+							SidebarCard = { 26, 48, 39 },
+							ContentBg = { 30, 56, 45 },
+							CardBg = { 38, 70, 56 },
+							SubCardBg = { 24, 44, 36 },
+							TextColor = { 236, 250, 243 },
+							MutedText = { 150, 190, 171 },
+							AccentLine = { 46, 204, 133 },
+						}),
+					},
+					{
+						Key = "PresetDiamond",
+						Data = Make({
+							WindowBg = { 20, 30, 40 },
+							SidebarCard = { 28, 43, 56 },
+							ContentBg = { 33, 50, 65 },
+							CardBg = { 42, 63, 81 },
+							SubCardBg = { 26, 39, 51 },
+							TextColor = { 234, 246, 252 },
+							MutedText = { 150, 178, 196 },
+							AccentLine = { 95, 215, 255 },
+						}),
+					},
+					{
+						Key = "PresetRuby",
+						Data = Make({
+							WindowBg = { 38, 20, 24 },
+							SidebarCard = { 54, 28, 34 },
+							ContentBg = { 62, 32, 39 },
+							CardBg = { 78, 40, 49 },
+							SubCardBg = { 47, 24, 30 },
+							TextColor = { 252, 238, 240 },
+							MutedText = { 196, 150, 158 },
+							AccentLine = { 235, 72, 96 },
+						}),
+					},
+					{
+						Key = "PresetSapphire",
+						Data = Make({
+							WindowBg = { 18, 24, 44 },
+							SidebarCard = { 26, 35, 64 },
+							ContentBg = { 30, 41, 74 },
+							CardBg = { 39, 53, 94 },
+							SubCardBg = { 23, 31, 57 },
+							TextColor = { 234, 240, 255 },
+							MutedText = { 150, 164, 204 },
+							AccentLine = { 74, 128, 255 },
+						}),
+					},
+					{
+						Key = "PresetAmethyst",
+						Data = Make({
+							WindowBg = { 30, 20, 44 },
+							SidebarCard = { 43, 29, 63 },
+							ContentBg = { 50, 34, 73 },
+							CardBg = { 63, 43, 92 },
+							SubCardBg = { 38, 26, 56 },
+							TextColor = { 244, 236, 255 },
+							MutedText = { 178, 156, 208 },
+							AccentLine = { 170, 102, 255 },
+						}),
+					},
+					{
+						Key = "PresetAmber",
+						Data = Make({
+							WindowBg = { 40, 30, 16 },
+							SidebarCard = { 58, 43, 22 },
+							ContentBg = { 66, 49, 25 },
+							CardBg = { 83, 62, 32 },
+							SubCardBg = { 49, 36, 19 },
+							TextColor = { 255, 244, 225 },
+							MutedText = { 205, 178, 134 },
+							AccentLine = { 255, 176, 32 },
+						}),
+					},
+					{
+						Key = "PresetSakura",
+						Data = Make({
+							WindowBg = { 44, 24, 34 },
+							SidebarCard = { 62, 34, 48 },
+							ContentBg = { 71, 39, 55 },
+							CardBg = { 89, 50, 70 },
+							SubCardBg = { 53, 29, 41 },
+							TextColor = { 255, 238, 246 },
+							MutedText = { 208, 158, 182 },
+							AccentLine = { 255, 121, 180 },
+						}),
+					},
+					{
+						Key = "PresetMidnight",
+						Data = Make({
+							WindowBg = { 8, 8, 10 },
+							SidebarCard = { 16, 16, 20 },
+							ContentBg = { 20, 20, 25 },
+							CardBg = { 28, 28, 35 },
+							SubCardBg = { 13, 13, 17 },
+							TextColor = { 240, 240, 245 },
+							MutedText = { 150, 150, 160 },
+							AccentLine = { 120, 140, 255 },
+						}),
+					},
+					{
+						Key = "PresetSnow",
+						Data = Make({
+							WindowBg = { 232, 236, 242 },
+							SidebarCard = { 214, 220, 229 },
+							ContentBg = { 222, 227, 235 },
+							CardBg = { 244, 246, 250 },
+							SubCardBg = { 206, 212, 222 },
+							TextColor = { 24, 28, 36 },
+							MutedText = { 92, 100, 114 },
+							AccentLine = { 60, 110, 230 },
+						}),
+					},
+				}
+
+				local presetNames: { string } = {}
+				local presetByName: { [string]: any } = {}
+				for _, p in ipairs(presets) do
+					local displayName = Tr(p.Key)
+					presetNames[#presetNames + 1] = displayName
+					presetByName[displayName] = p
+				end
+
+				themesSub:CreateDropdown({
+					Name = Tr("ThemePresets"),
+					Options = presetNames,
+					NoDefault = true,
+					Placeholder = Tr("SelectOne"),
+					_IsSystemDropdown = true,
+					Callback = function(chosen)
+						if chosen == nil then
+							return -- the option was deselected
+						end
+						local preset = presetByName[tostring(chosen)]
+						if not preset then
+							return
+						end
+						if preset.Data then
+							LV.ApplyThemeData(preset.Data)
+						else
+							LV.ResetThemeToDefault()
+						end
+						WindowFunctions:Notify({
+							Title = Tr("ThemeApplied"),
+							Content = tostring(chosen),
+							Duration = 2,
+						})
+					end,
+				})
+
+				themesSub:CreateDivider()
+			end
+
 			themesSub:CreateParagraph({
 				Title = Tr("CreateThemeHeader", LV.ExecutorInfo.RawName),
 				Content = "Path: " .. LV.GetThemesRootPath(),
