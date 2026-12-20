@@ -16696,7 +16696,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		end
 
 		local PAD = 8
-		local THUMB_H = 184
+		local THUMB_H = 184 -- changes with the width of the window (see FitToWidth)
 		local WHITE = Color3.new(1, 1, 1)
 		local curTitle, curDesc = titleText, descText
 		local currentThumb = nil
@@ -16890,6 +16890,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			local iconW = GameIcon.Visible and 24 or 0
 			GameLbl.Position = UDim2.new(0, iconW, 0, 0)
 			GameLbl.Size = UDim2.new(1, -iconW, 1, 0)
+			Thumb.Size = UDim2.new(1, -PAD * 2, 0, THUMB_H)
 			local y = PAD + THUMB_H + 10
 			GameRow.Position = UDim2.new(0, PAD + 2, 0, y)
 			if hasGame then
@@ -16899,6 +16900,30 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			Card.Size = UDim2.new(1, 0, 0, y + 20 + 10 + 38 + PAD)
 		end
 		Layout()
+
+		-- the thumbnail keeps a fixed proportion of the card width, so a wider window gives a taller card
+		local function FitToWidth()
+			local sc = math.max(LV.MainScale and LV.MainScale.Scale or 1, 0.01)
+			local cardW = Card.AbsoluteSize.X / sc
+			if cardW <= 0 then
+				cardW = LV.MainFrame.AbsoluteSize.X / sc - (LV.SideBarWidth + 46)
+			end
+			local newH = math.clamp(math.floor((cardW - PAD * 2) * 0.52), 100, 280)
+			if newH ~= THUMB_H then
+				THUMB_H = newH
+				Layout()
+			end
+		end
+		FitToWidth()
+		local fitConns = {
+			Card:GetPropertyChangedSignal("AbsoluteSize"):Connect(FitToWidth),
+			LV.MainFrame:GetPropertyChangedSignal("AbsoluteSize"):Connect(FitToWidth),
+		}
+		Card.Destroying:Connect(function()
+			for _, conn in ipairs(fitConns) do
+				conn:Disconnect()
+			end
+		end)
 
 		local function PushMeta()
 			for _, listener in ipairs(table.clone(metaListeners)) do
