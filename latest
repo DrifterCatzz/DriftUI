@@ -1,9 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.39
--- V5.39: el buscador solo muestra los elementos cuyo NOMBRE contiene lo que escribiste (antes tambien comparaba el tipo:
---        escribir 'k' listaba todos los Keybind aunque su nombre no tuviera la k). Para filtrar por tipo estan los filtros.
--- V5.38: la ventanita de keybinds ahora lista TODO lo que tiene tecla: toggles con keybind, elementos Keybind y la tecla de
---        ocultar/mostrar de la ventana (los que no son on/off se muestran solo con su tecla, sin switch).
+-- ELGATO UI LIBRARY - V5.40
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -18,7 +14,7 @@ local Players = game:GetService("Players")
 
 local LocalPlayer = Players.LocalPlayer
 local ElGatoLib = {}
-ElGatoLib.BuildTag = "V5.39"
+ElGatoLib.BuildTag = "V5.40"
 ElGatoLib.Name = "ElGatoUI"
 ElGatoLib.LoadAnimation = true
 ElGatoLib.ExecuteAnimation = nil
@@ -4716,6 +4712,31 @@ function LV.PlayWindowOpenAnimation()
 		LV.ApplyVisibilityVisual()
 		LV.MainFrame.Visible = true
 	end
+	-- It was hidden with the orb animation: the orb comes out of the FloatingButton, goes back to where the window was and
+	-- grows into the window. The window itself only fades in at the end (it is invisible until then).
+	if LV.hiddenByOrb then
+		LV.hiddenByOrb = false
+		if LV.Orb and LV.Orb.CanPlay() then
+			LV.hiddenByMinimize = false
+			LV.visMinScale, LV.visPullX, LV.visPullY = 1, 0, 0
+			visInfo, visOnDone = nil, nil -- stop a hide fade that was still running
+			visP = 0
+			LV.ApplyVisibilityVisual()
+			LV.MainFrame.Visible = true
+			local showToken = LV.visibilityAnimToken
+			LV.Orb.PlayShow(function()
+				if showToken ~= LV.visibilityAnimToken then
+					return
+				end
+				LV.StartVisibility(1, LV.Orb.FadeInInfo, function()
+					LV.visMinScale, LV.visPullX, LV.visPullY = VIS_MIN_SCALE, 0, 0
+					LV.BlurSuppressed = false
+				end)
+			end)
+			return
+		end
+		LV.BlurSuppressed = false
+	end
 	if LV.hiddenByMinimize then
 		LV.hiddenByMinimize = false
 		LV.StartVisibility(1, LV.MIN_SHOW_INFO, function()
@@ -4762,8 +4783,24 @@ function LV.PlayWindowHideAnimation(viaMinimize: boolean?)
 		LV.hiddenByMinimize = true
 		LV.BlurSuppressed = true
 		info = LV.MIN_HIDE_INFO
+		LV.hiddenByOrb = false
+		if LV.Orb then
+			LV.Orb.Cancel()
+		end
+	elseif LV.Orb and LV.Orb.CanPlay() then
+		-- there is a FloatingButton: the window becomes a small orb that flies to it and hits it (3 sparks)
+		LV.hiddenByMinimize = false
+		LV.visMinScale, LV.visPullX, LV.visPullY = 1, 0, 0
+		LV.BlurSuppressed = true
+		info = LV.Orb.FadeOutInfo
+		LV.Orb.PlayHide()
+		LV.hiddenByOrb = true
 	else
 		LV.hiddenByMinimize = false
+		LV.hiddenByOrb = false
+		if LV.Orb then
+			LV.Orb.Cancel()
+		end
 		LV.visMinScale, LV.visPullX, LV.visPullY = VIS_MIN_SCALE, 0, 0
 	end
 	LV.StartVisibility(0, info, function()
@@ -4772,6 +4809,329 @@ function LV.PlayWindowHideAnimation(viaMinimize: boolean?)
 		end
 	end)
 end
+
+-- ==========================================
+-- ORB ANIMATION (hide / show when there is a FloatingButton)
+-- Hide: the window shrinks into a small round orb (same color as the window background) that flies in an arc to the
+--       FloatingButton and hits it: the orb pops and 3 sparks bounce back from the impact (the button gives a little bump).
+-- Show: the orb comes out of the FloatingButton, flies back to the LAST position the window had and grows into the window
+--       (the real window fades in over it at the end).
+-- Everything lives in this function (own locals). Without a FloatingButton the usual animations are used.
+-- ==========================================
+LV.Orb = (function()
+	local O = {}
+	local ORB_D = 30 -- diameter of the orb
+	local HIDE_TIME = 0.66
+	local SHOW_TIME = 0.82
+	local SPARK_TIME = 0.42
+	O.FadeOutInfo = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	O.FadeInInfo = TweenInfo.new(0.26, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+	local orbLayer: Frame? = nil
+	local sparkLayer: Frame? = nil
+	local orb: Frame? = nil
+	local orbCorner: UICorner? = nil
+	local orbStroke: UIStroke? = nil
+	local conn: RBXScriptConnection? = nil
+	local token = 0
+	local cur = { cx = 0, cy = 0, w = 0, h = 0, active = false } -- where the orb is right now (to continue if it is interrupted)
+
+	local function Lerp(a: number, b: number, k: number): number
+		return a + (b - a) * k
+	end
+
+	local function Ease(k: number, style: Enum.EasingStyle, dir: Enum.EasingDirection): number
+		return TweenService:GetValue(math.clamp(k, 0, 1), style, dir)
+	end
+
+	local function Origin(): Vector2
+		return LV.ScreenGui.AbsolutePosition
+	end
+
+	-- center of the FloatingButton (in the ScreenGui space), or nil if it is not usable
+	local function ButtonCenter(): Vector2?
+		local fb = LV.FloatingBtnObj
+		if not (fb and fb.Parent and fb.Visible) then
+			return nil
+		end
+		return fb.AbsolutePosition + fb.AbsoluteSize / 2 - Origin()
+	end
+
+	-- center and (unscaled) size of the real window
+	local function WindowRect(): (Vector2, Vector2)
+		local mf = LV.MainFrame
+		local sc = math.max(LV.MainScale.Scale, 0.01)
+		return mf.AbsolutePosition + mf.AbsoluteSize / 2 - Origin(), mf.AbsoluteSize / sc
+	end
+
+	function O.CanPlay(): boolean
+		if LV.FloatingOrbEnabled == false then
+			return false
+		end
+		local fb = LV.FloatingBtnObj
+		return LV.HasFloatingButton == true and fb ~= nil and fb.Parent ~= nil and fb.Visible and LV.ScreenGui.Enabled
+	end
+
+	local function Cleanup()
+		if conn then
+			conn:Disconnect()
+			conn = nil
+		end
+		if orbLayer then
+			orbLayer:Destroy()
+			orbLayer = nil
+		end
+		orb, orbCorner, orbStroke = nil, nil, nil
+		cur.active = false
+	end
+
+	-- stops whatever is running (the sparks that are already flying finish by themselves)
+	function O.Cancel()
+		token += 1
+		Cleanup()
+	end
+
+	local function Layer(name: string, z: number): Frame
+		local f = Instance.new("Frame")
+		f.Name = name
+		f.Size = UDim2.new(1, 0, 1, 0)
+		f.BackgroundTransparency = 1
+		f.BorderSizePixel = 0
+		f.Active = false
+		f.ZIndex = z
+		f.Parent = LV.ScreenGui
+		return f
+	end
+
+	local function MakeOrb()
+		-- below the FloatingButton (ZIndex 900), so the orb goes "into" it
+		orbLayer = Layer("ElGatoOrbLayer", 850)
+		local o = Instance.new("Frame")
+		o.Name = "Orb"
+		o.AnchorPoint = Vector2.new(0.5, 0.5)
+		o.BackgroundColor3 = ThemeState.WindowBg
+		o.BorderSizePixel = 0
+		o.Active = false
+		o.ZIndex = 851
+		o.Parent = orbLayer
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0, MainCornerRadius)
+		c.Parent = o
+		local s = Instance.new("UIStroke")
+		s.Color = ThemeState.AccentLine
+		s.Thickness = 1.5
+		s.Transparency = 1
+		s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		s.Parent = o
+		orb, orbCorner, orbStroke = o, c, s
+	end
+
+	local function Place(cx: number, cy: number, w: number, h: number, radius: number, bgT: number, strokeT: number)
+		if not (orb and orbCorner and orbStroke) then
+			return
+		end
+		orb.Position = UDim2.fromOffset(cx, cy)
+		orb.Size = UDim2.fromOffset(w, h)
+		orbCorner.CornerRadius = UDim.new(0, radius)
+		orb.BackgroundTransparency = bgT
+		orbStroke.Transparency = strokeT
+		cur.cx, cur.cy, cur.w, cur.h, cur.active = cx, cy, w, h, true
+	end
+
+	-- the point where the orb bows: a curve instead of a straight line (it always bows upwards)
+	local function ArcOffset(from: Vector2, to: Vector2, k: number): Vector2
+		local d = to - from
+		if d.Magnitude < 1 then
+			return Vector2.zero
+		end
+		local perp = Vector2.new(d.Y, -d.X).Unit
+		if perp.Y > 0 then
+			perp = -perp
+		end
+		return perp * (math.sin(k * math.pi) * d.Magnitude * 0.16)
+	end
+
+	-- little bump of the image when the orb hits it
+	local function BumpButton()
+		local fb = LV.FloatingBtnObj
+		local img = fb and fb:FindFirstChildOfClass("ImageLabel")
+		if not img then
+			return
+		end
+		TweenService:Create(img, TweenInfo.new(0.07, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = UDim2.fromScale(0.78, 0.78),
+		}):Play()
+		task.delay(0.07, function()
+			if img.Parent then
+				TweenService:Create(img, TweenInfo.new(0.34, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+					Size = UDim2.fromScale(1, 1),
+				}):Play()
+			end
+		end)
+	end
+
+	-- 3 sparks that bounce back from the impact (outDir = the way they leave: opposite to where the orb came from)
+	local function SpawnSparks(center: Vector2, outDir: Vector2)
+		local layer = Layer("ElGatoSparkLayer", 950)
+		local base = math.atan2(outDir.Y, outDir.X)
+		local offsets = { -0.85, 0, 0.85 }
+		local travel = { 34, 42, 34 }
+		local lengths = { 11, 14, 11 }
+		local sparkColor = BrightenColor(ThemeState.AccentLine, 0.45)
+		for i = 1, 3 do
+			local a = base + offsets[i]
+			local d = Vector2.new(math.cos(a), math.sin(a))
+			local spark = Instance.new("Frame")
+			spark.Name = "Spark"
+			spark.AnchorPoint = Vector2.new(0.5, 0.5)
+			spark.Size = UDim2.fromOffset(lengths[i], 3)
+			spark.Rotation = math.deg(a)
+			spark.BackgroundColor3 = sparkColor
+			spark.BorderSizePixel = 0
+			spark.Active = false
+			spark.ZIndex = 951
+			spark.Position = UDim2.fromOffset(center.X + d.X * 10, center.Y + d.Y * 10)
+			spark.Parent = layer
+			local sc = Instance.new("UICorner")
+			sc.CornerRadius = UDim.new(1, 0)
+			sc.Parent = spark
+			local endPos = center + d * (10 + travel[i])
+			TweenService:Create(spark, TweenInfo.new(SPARK_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Position = UDim2.fromOffset(endPos.X, endPos.Y),
+				Size = UDim2.fromOffset(4, 2),
+				BackgroundTransparency = 1,
+			}):Play()
+		end
+		task.delay(SPARK_TIME + 0.1, function()
+			if layer then
+				layer:Destroy()
+			end
+		end)
+	end
+
+	-- HIDE: window -> orb -> flight -> impact
+	function O.PlayHide()
+		Cleanup()
+		token += 1
+		local my = token
+		local center, size = WindowRect()
+		LV.OrbRect = { cx = center.X, cy = center.Y, w = size.X, h = size.Y } -- the show comes back here
+		local lastTarget = ButtonCenter() or center
+		local prev = center
+		local bgStart = LV.rawTransparency or 0.3
+		MakeOrb()
+		Place(center.X, center.Y, size.X, size.Y, MainCornerRadius, bgStart, 1)
+		local t0 = os.clock()
+		conn = RunService.RenderStepped:Connect(function()
+			if my ~= token or not orb then
+				return
+			end
+			local u = math.clamp((os.clock() - t0) / HIDE_TIME, 0, 1)
+			local target = ButtonCenter() or lastTarget -- the button can float or be dragged: follow it
+			lastTarget = target
+
+			-- window -> circle (first part)
+			local su = Ease(u / 0.45, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut)
+			-- flight: starts a bit later and speeds up toward the button
+			local pu = Ease((u - 0.22) / 0.78, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+			local pos = center:Lerp(target, pu) + ArcOffset(center, target, pu)
+			local shrink = 1 - 0.25 * pu
+			local w = Lerp(size.X, ORB_D, su) * shrink
+			local h = Lerp(size.Y, ORB_D, su) * shrink
+			local radius = Lerp(MainCornerRadius, ORB_D / 2, su)
+			local bgT = Lerp(bgStart, 0.04, math.clamp(u / 0.2, 0, 1))
+			Place(pos.X, pos.Y, w, h, radius, bgT, Lerp(1, 0.35, su))
+
+			if u >= 1 then
+				conn:Disconnect()
+				conn = nil
+				local incoming = target - prev
+				local outDir = incoming.Magnitude > 0.5 and -incoming.Unit or Vector2.new(0, -1)
+				-- the orb pops against the button
+				if orb then
+					local o = orb
+					TweenService:Create(o, TweenInfo.new(0.09, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						Size = UDim2.fromOffset(8, 8),
+						BackgroundTransparency = 1,
+					}):Play()
+					if orbStroke then
+						TweenService:Create(orbStroke, TweenInfo.new(0.09), { Transparency = 1 }):Play()
+					end
+				end
+				SpawnSparks(target, outDir)
+				BumpButton()
+				task.delay(0.14, function()
+					if my == token then
+						Cleanup()
+					end
+				end)
+				return
+			end
+			prev = pos
+		end)
+		LV.TrackConn(conn)
+	end
+
+	-- SHOW: orb out of the button -> flight to the last window position -> grows into the window
+	-- onWindowFade() is called when the real window should start to fade in (near the end)
+	function O.PlayShow(onWindowFade: () -> ())
+		local hadOrb = cur.active
+		local c0 = Vector2.new(cur.cx, cur.cy)
+		local s0 = Vector2.new(cur.w, cur.h)
+		Cleanup()
+		token += 1
+		local my = token
+
+		local rect = LV.OrbRect
+		local winCenter: Vector2, winSize: Vector2
+		if rect then
+			winCenter, winSize = Vector2.new(rect.cx, rect.cy), Vector2.new(rect.w, rect.h)
+		else
+			winCenter, winSize = WindowRect()
+		end
+		local startPos = hadOrb and c0 or ButtonCenter() or winCenter
+		local startSize = hadOrb and s0 or Vector2.new(8, 8)
+		local bgEnd = LV.rawTransparency or 0.3
+		MakeOrb()
+		Place(startPos.X, startPos.Y, startSize.X, startSize.Y, startSize.X / 2, 0.04, 0.35)
+		local t0 = os.clock()
+		local faded = false
+		conn = RunService.RenderStepped:Connect(function()
+			if my ~= token or not orb then
+				return
+			end
+			local u = math.clamp((os.clock() - t0) / SHOW_TIME, 0, 1)
+
+			-- flight (soft landing) in the first half
+			local fu = Ease(u / 0.52, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+			local pos = startPos:Lerp(winCenter, fu) + ArcOffset(startPos, winCenter, fu)
+			-- the orb pops to its size at the start, then grows into the window
+			local pop = Ease(u / 0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+			local gu = Ease((u - 0.42) / 0.58, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+			local w = Lerp(Lerp(startSize.X, ORB_D, pop), winSize.X, gu)
+			local h = Lerp(Lerp(startSize.Y, ORB_D, pop), winSize.Y, gu)
+			local radius = Lerp(ORB_D / 2, MainCornerRadius, gu)
+			local bgT = Lerp(0.04, bgEnd, gu)
+			local strokeT = Lerp(0.35, 1, gu)
+			-- at the end the orb fades out over the real window (which fades in)
+			local fade = math.clamp((u - 0.78) / 0.22, 0, 1)
+			bgT = Lerp(bgT, 1, fade)
+			strokeT = Lerp(strokeT, 1, fade)
+			Place(pos.X, pos.Y, w, h, radius, bgT, strokeT)
+
+			if not faded and u >= 0.74 then
+				faded = true
+				task.spawn(onWindowFade)
+			end
+			if u >= 1 then
+				Cleanup()
+			end
+		end)
+		LV.TrackConn(conn)
+	end
+
+	return O
+end)()
 
 -- First show: wait until the script finishes building the UI (tabs, elements, icons)
 -- so the animation does not stutter while hundreds of instances are created.
@@ -11295,11 +11655,18 @@ end
 --     Shape = "Square",          -- "Square" or "Circle"
 --     CornerIntensity = 0.6,     -- 0 (sharp) to 1 (fully round). ONLY used by the square; the circle ignores it
 --     Animated = true,           -- floats up and down in a wave with soft ripples
+--     OrbAnimation = true,       -- hiding the window turns it into an orb that flies to this button and hits it (3 sparks);
+--                                -- showing it does the reverse. false = the usual fade animation
 -- })
 -- Drag it anywhere on the screen (SoftDrag); a short tap / click hides or shows the window.
 -- Returns { Show, Hide, Toggle, SetImage, SetShape, SetCornerIntensity, SetAnimated, Destroy, Button }.
 -- ==========================================
 local ActiveFloatingButton: any = nil
+
+-- Window:SetOrbAnimation(true/false): turns the orb + sparks hide/show animation (used with a FloatingButton) on or off
+function WindowFunctions:SetOrbAnimation(enabled: boolean)
+	LV.FloatingOrbEnabled = enabled ~= false
+end
 
 -- Window:SetMobileBar(true/false): enables or disables the "tap to open" pill shown while the window is hidden
 function WindowFunctions:SetMobileBar(enabled: boolean)
@@ -11627,6 +11994,7 @@ function WindowFunctions:FloatingButton(FbConfig: any)
 	ActiveFloatingButton = api
 	LV.FloatingBtnObj = Btn
 	LV.HasFloatingButton = true
+	LV.FloatingOrbEnabled = FbConfig.OrbAnimation ~= false
 	if LV.UpdateMobileBar then
 		LV.UpdateMobileBar()
 	end
