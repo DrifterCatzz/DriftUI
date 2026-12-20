@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.42
+-- ELGATO UI LIBRARY - V5.43
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -71,6 +71,10 @@ ResetDefaultTheme = "Reset default theme",
 ConfirmResetTitle = "¿Restablecer?",
 ConfirmResetBtn = "Restablecer",
 NoDefaultTheme = "No hay ningún tema por defecto",
+DefaultThemeExists = "Hay un tema predeterminado actualmente. ¿Desea cambiarlo?",
+ConfirmChangeDefaultTitle = "¿Cambiar tema predeterminado?",
+ConfirmChangeBtn = "Cambiar",
+SetPresetDefault = "Establecer como tema predeterminado",
 DefaultThemeReset = "Tema por defecto quitado",
 DefaultThemeResetDesc = "Al ejecutar se usará el tema base.",
 Continue = "Continuar",
@@ -326,6 +330,10 @@ ResetDefaultTheme = "Reset default theme",
 ConfirmResetTitle = "Reset?",
 ConfirmResetBtn = "Reset",
 NoDefaultTheme = "There is no default theme",
+DefaultThemeExists = "There is currently a default theme. Do you want to change it?",
+ConfirmChangeDefaultTitle = "Change default theme?",
+ConfirmChangeBtn = "Change",
+SetPresetDefault = "Set as default theme",
 DefaultThemeReset = "Default theme removed",
 DefaultThemeResetDesc = "The base theme will be used on execute.",
 Continue = "Continue",
@@ -14263,12 +14271,166 @@ function LV.BuildConfigShare(cfgSub: any)
 	})
 end
 
+-- Preset themes (Themes tab > Preset themes). They live here (and not inside the tab) so the autoload below
+-- can apply the preset that is marked as the default theme.
+function LV.GetThemePresets(): { { Key: string, Data: any } }
+	if LV.ThemePresetsCache then
+		return LV.ThemePresetsCache
+	end
+	-- rgb triplets (0-255) -> the saved-theme format that LV.ApplyThemeData reads
+	local function Make(p: { [string]: { number } })
+		local t: { [string]: any } = {}
+		for key, rgb in pairs(p) do
+			t[key] = { R = rgb[1] / 255, G = rgb[2] / 255, B = rgb[3] / 255 }
+		end
+		t.IconColor = t.IconColor or t.TextColor
+		t.MinBtnBg = t.MinBtnBg or t.SidebarCard
+		t.CloseBtnBg = t.CloseBtnBg or t.SidebarCard
+		t.PopupBg = t.PopupBg or t.WindowBg
+		return t
+	end
+
+	local presets: { { Key: string, Data: any } } = {
+		{ Key = "PresetDefault", Data = nil }, -- the library's own theme
+		{
+			Key = "PresetEmerald",
+			Data = Make({
+				WindowBg = { 18, 34, 28 },
+				SidebarCard = { 26, 48, 39 },
+				ContentBg = { 30, 56, 45 },
+				CardBg = { 38, 70, 56 },
+				SubCardBg = { 24, 44, 36 },
+				TextColor = { 236, 250, 243 },
+				MutedText = { 150, 190, 171 },
+				AccentLine = { 46, 204, 133 },
+			}),
+		},
+		{
+			Key = "PresetDiamond",
+			Data = Make({
+				WindowBg = { 20, 30, 40 },
+				SidebarCard = { 28, 43, 56 },
+				ContentBg = { 33, 50, 65 },
+				CardBg = { 42, 63, 81 },
+				SubCardBg = { 26, 39, 51 },
+				TextColor = { 234, 246, 252 },
+				MutedText = { 150, 178, 196 },
+				AccentLine = { 95, 215, 255 },
+			}),
+		},
+		{
+			Key = "PresetRuby",
+			Data = Make({
+				WindowBg = { 38, 20, 24 },
+				SidebarCard = { 54, 28, 34 },
+				ContentBg = { 62, 32, 39 },
+				CardBg = { 78, 40, 49 },
+				SubCardBg = { 47, 24, 30 },
+				TextColor = { 252, 238, 240 },
+				MutedText = { 196, 150, 158 },
+				AccentLine = { 235, 72, 96 },
+			}),
+		},
+		{
+			Key = "PresetSapphire",
+			Data = Make({
+				WindowBg = { 18, 24, 44 },
+				SidebarCard = { 26, 35, 64 },
+				ContentBg = { 30, 41, 74 },
+				CardBg = { 39, 53, 94 },
+				SubCardBg = { 23, 31, 57 },
+				TextColor = { 234, 240, 255 },
+				MutedText = { 150, 164, 204 },
+				AccentLine = { 74, 128, 255 },
+			}),
+		},
+		{
+			Key = "PresetAmethyst",
+			Data = Make({
+				WindowBg = { 30, 20, 44 },
+				SidebarCard = { 43, 29, 63 },
+				ContentBg = { 50, 34, 73 },
+				CardBg = { 63, 43, 92 },
+				SubCardBg = { 38, 26, 56 },
+				TextColor = { 244, 236, 255 },
+				MutedText = { 178, 156, 208 },
+				AccentLine = { 170, 102, 255 },
+			}),
+		},
+		{
+			Key = "PresetAmber",
+			Data = Make({
+				WindowBg = { 40, 30, 16 },
+				SidebarCard = { 58, 43, 22 },
+				ContentBg = { 66, 49, 25 },
+				CardBg = { 83, 62, 32 },
+				SubCardBg = { 49, 36, 19 },
+				TextColor = { 255, 244, 225 },
+				MutedText = { 205, 178, 134 },
+				AccentLine = { 255, 176, 32 },
+			}),
+		},
+		{
+			Key = "PresetSakura",
+			Data = Make({
+				WindowBg = { 44, 24, 34 },
+				SidebarCard = { 62, 34, 48 },
+				ContentBg = { 71, 39, 55 },
+				CardBg = { 89, 50, 70 },
+				SubCardBg = { 53, 29, 41 },
+				TextColor = { 255, 238, 246 },
+				MutedText = { 208, 158, 182 },
+				AccentLine = { 255, 121, 180 },
+			}),
+		},
+		{
+			Key = "PresetMidnight",
+			Data = Make({
+				WindowBg = { 8, 8, 10 },
+				SidebarCard = { 16, 16, 20 },
+				ContentBg = { 20, 20, 25 },
+				CardBg = { 28, 28, 35 },
+				SubCardBg = { 13, 13, 17 },
+				TextColor = { 240, 240, 245 },
+				MutedText = { 150, 150, 160 },
+				AccentLine = { 120, 140, 255 },
+			}),
+		},
+		{
+			Key = "PresetSnow",
+			Data = Make({
+				WindowBg = { 232, 236, 242 },
+				SidebarCard = { 214, 220, 229 },
+				ContentBg = { 222, 227, 235 },
+				CardBg = { 244, 246, 250 },
+				SubCardBg = { 206, 212, 222 },
+				TextColor = { 24, 28, 36 },
+				MutedText = { 92, 100, 114 },
+				AccentLine = { 60, 110, 230 },
+			}),
+		},
+	}
+	LV.ThemePresetsCache = presets
+	return presets
+end
+
 LV.currentDefaultThemeName = "elgato theme"
--- AUTOLOAD: every time the script runs, the theme marked as default (Themes tab > "Set as default theme")
--- is applied automatically. If no theme is marked as default, nothing is loaded.
+LV.currentDefaultPresetKey = nil :: string? -- key of the preset that is the default theme (only one default at a time)
+-- AUTOLOAD: every time the script runs, the theme marked as default (Themes tab > "Set as default theme", for a saved
+-- theme or a preset theme) is applied automatically. If no theme is marked as default, nothing is loaded.
 do
 	local defaultMeta = LoadJsonFile(LV.GetDefaultThemeMetaPath())
-	if type(defaultMeta) == "table" and type(defaultMeta.DefaultTheme) == "string" and defaultMeta.DefaultTheme ~= "" then
+	if type(defaultMeta) == "table" and type(defaultMeta.DefaultPreset) == "string" and defaultMeta.DefaultPreset ~= "" then
+		for _, p in ipairs(LV.GetThemePresets()) do
+			if p.Key == defaultMeta.DefaultPreset then
+				LV.currentDefaultPresetKey = p.Key
+				if p.Data then
+					LV.ApplyThemeData(p.Data)
+				end
+				break
+			end
+		end
+	elseif type(defaultMeta) == "table" and type(defaultMeta.DefaultTheme) == "string" and defaultMeta.DefaultTheme ~= "" then
 		LV.currentDefaultThemeName = LV.SanitizeFileName(defaultMeta.DefaultTheme, "elgato theme")
 		if LV.currentDefaultThemeName ~= "elgato theme" then
 			local _, tFile = LV.GetThemeFilePath(LV.currentDefaultThemeName)
@@ -14278,6 +14440,43 @@ do
 			end
 		end
 	end
+end
+
+-- Is there a default theme right now? (a saved theme or a preset)
+function LV.HasDefaultTheme(): boolean
+	return LV.currentDefaultThemeName ~= "elgato theme" or LV.currentDefaultPresetKey ~= nil
+end
+
+-- Is this exactly the current default? (customName = "elgato theme" and presetKey = nil means "no default theme")
+function LV.IsCurrentDefault(customName: string, presetKey: string?): boolean
+	return LV.currentDefaultThemeName == customName and LV.currentDefaultPresetKey == presetKey
+end
+
+-- Saves which theme is the default. A saved theme and a preset can not both be the default.
+function LV.SaveDefaultThemeMeta(customName: string, presetKey: string?)
+	LV.currentDefaultThemeName = customName
+	LV.currentDefaultPresetKey = presetKey
+	SaveJsonFile(LV.GetThemesRootPath(), LV.GetDefaultThemeMetaPath(), {
+		DefaultTheme = customName,
+		DefaultPreset = presetKey,
+		Executor = LV.ExecutorInfo.RawName,
+	})
+end
+
+-- Setting a new default theme: if there is already a default one (and it is not the same), a popup asks first.
+function LV.ConfirmReplaceDefaultTheme(isSameAsCurrent: boolean, onConfirm: () -> ())
+	if isSameAsCurrent or not LV.HasDefaultTheme() then
+		onConfirm()
+		return
+	end
+	LV.ShowPopupModal({
+		Title = Tr("ConfirmChangeDefaultTitle"),
+		Content = Tr("DefaultThemeExists"),
+		Type = "warning",
+		AllowDontShowAgain = false,
+		ContinueText = Tr("ConfirmChangeBtn"),
+		OnContinue = onConfirm,
+	})
 end
 
 -- Saved themes dropdown: the default theme is shown as "name (default)"
@@ -18824,162 +19023,46 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 		if themesSub then
 			-- PRESET THEMES: ready-made themes, applied as soon as one is picked (they are not saved unless you create a theme)
 			do
-				-- rgb triplets (0-255) -> the saved-theme format that LV.ApplyThemeData reads
-				local function Make(p: { [string]: { number } })
-					local t: { [string]: any } = {}
-					for key, rgb in pairs(p) do
-						t[key] = { R = rgb[1] / 255, G = rgb[2] / 255, B = rgb[3] / 255 }
+				local presets = LV.GetThemePresets()
+				local presetByLabel: { [string]: any } = {}
+				local selectedPresetKey: string? = nil
+
+				-- "Emerald", or "Emerald (default)" when that preset is the default theme
+				local function PresetLabel(p: any): string
+					local label = Tr(p.Key)
+					if p.Key == LV.currentDefaultPresetKey then
+						label = label .. " (default)"
 					end
-					t.IconColor = t.IconColor or t.TextColor
-					t.MinBtnBg = t.MinBtnBg or t.SidebarCard
-					t.CloseBtnBg = t.CloseBtnBg or t.SidebarCard
-					t.PopupBg = t.PopupBg or t.WindowBg
-					return t
+					return label
 				end
 
-				local presets: { { Key: string, Data: any } } = {
-					{ Key = "PresetDefault", Data = nil }, -- the library's own theme
-					{
-						Key = "PresetEmerald",
-						Data = Make({
-							WindowBg = { 18, 34, 28 },
-							SidebarCard = { 26, 48, 39 },
-							ContentBg = { 30, 56, 45 },
-							CardBg = { 38, 70, 56 },
-							SubCardBg = { 24, 44, 36 },
-							TextColor = { 236, 250, 243 },
-							MutedText = { 150, 190, 171 },
-							AccentLine = { 46, 204, 133 },
-						}),
-					},
-					{
-						Key = "PresetDiamond",
-						Data = Make({
-							WindowBg = { 20, 30, 40 },
-							SidebarCard = { 28, 43, 56 },
-							ContentBg = { 33, 50, 65 },
-							CardBg = { 42, 63, 81 },
-							SubCardBg = { 26, 39, 51 },
-							TextColor = { 234, 246, 252 },
-							MutedText = { 150, 178, 196 },
-							AccentLine = { 95, 215, 255 },
-						}),
-					},
-					{
-						Key = "PresetRuby",
-						Data = Make({
-							WindowBg = { 38, 20, 24 },
-							SidebarCard = { 54, 28, 34 },
-							ContentBg = { 62, 32, 39 },
-							CardBg = { 78, 40, 49 },
-							SubCardBg = { 47, 24, 30 },
-							TextColor = { 252, 238, 240 },
-							MutedText = { 196, 150, 158 },
-							AccentLine = { 235, 72, 96 },
-						}),
-					},
-					{
-						Key = "PresetSapphire",
-						Data = Make({
-							WindowBg = { 18, 24, 44 },
-							SidebarCard = { 26, 35, 64 },
-							ContentBg = { 30, 41, 74 },
-							CardBg = { 39, 53, 94 },
-							SubCardBg = { 23, 31, 57 },
-							TextColor = { 234, 240, 255 },
-							MutedText = { 150, 164, 204 },
-							AccentLine = { 74, 128, 255 },
-						}),
-					},
-					{
-						Key = "PresetAmethyst",
-						Data = Make({
-							WindowBg = { 30, 20, 44 },
-							SidebarCard = { 43, 29, 63 },
-							ContentBg = { 50, 34, 73 },
-							CardBg = { 63, 43, 92 },
-							SubCardBg = { 38, 26, 56 },
-							TextColor = { 244, 236, 255 },
-							MutedText = { 178, 156, 208 },
-							AccentLine = { 170, 102, 255 },
-						}),
-					},
-					{
-						Key = "PresetAmber",
-						Data = Make({
-							WindowBg = { 40, 30, 16 },
-							SidebarCard = { 58, 43, 22 },
-							ContentBg = { 66, 49, 25 },
-							CardBg = { 83, 62, 32 },
-							SubCardBg = { 49, 36, 19 },
-							TextColor = { 255, 244, 225 },
-							MutedText = { 205, 178, 134 },
-							AccentLine = { 255, 176, 32 },
-						}),
-					},
-					{
-						Key = "PresetSakura",
-						Data = Make({
-							WindowBg = { 44, 24, 34 },
-							SidebarCard = { 62, 34, 48 },
-							ContentBg = { 71, 39, 55 },
-							CardBg = { 89, 50, 70 },
-							SubCardBg = { 53, 29, 41 },
-							TextColor = { 255, 238, 246 },
-							MutedText = { 208, 158, 182 },
-							AccentLine = { 255, 121, 180 },
-						}),
-					},
-					{
-						Key = "PresetMidnight",
-						Data = Make({
-							WindowBg = { 8, 8, 10 },
-							SidebarCard = { 16, 16, 20 },
-							ContentBg = { 20, 20, 25 },
-							CardBg = { 28, 28, 35 },
-							SubCardBg = { 13, 13, 17 },
-							TextColor = { 240, 240, 245 },
-							MutedText = { 150, 150, 160 },
-							AccentLine = { 120, 140, 255 },
-						}),
-					},
-					{
-						Key = "PresetSnow",
-						Data = Make({
-							WindowBg = { 232, 236, 242 },
-							SidebarCard = { 214, 220, 229 },
-							ContentBg = { 222, 227, 235 },
-							CardBg = { 244, 246, 250 },
-							SubCardBg = { 206, 212, 222 },
-							TextColor = { 24, 28, 36 },
-							MutedText = { 92, 100, 114 },
-							AccentLine = { 60, 110, 230 },
-						}),
-					},
-				}
-
-				local presetNames: { string } = {}
-				local presetByName: { [string]: any } = {}
-				for _, p in ipairs(presets) do
-					local displayName = Tr(p.Key)
-					presetNames[#presetNames + 1] = displayName
-					presetByName[displayName] = p
+				local function PresetOptions(): { string }
+					table.clear(presetByLabel)
+					local list: { string } = {}
+					for _, p in ipairs(presets) do
+						local label = PresetLabel(p)
+						list[#list + 1] = label
+						presetByLabel[label] = p
+					end
+					return list
 				end
 
-				themesSub:CreateDropdown({
+				local presetDropdown = themesSub:CreateDropdown({
 					Name = Tr("ThemePresets"),
-					Options = presetNames,
+					Options = PresetOptions(),
 					NoDefault = true,
 					Placeholder = Tr("SelectOne"),
 					_IsSystemDropdown = true,
 					Callback = function(chosen)
 						if chosen == nil then
-							return -- the option was deselected
+							selectedPresetKey = nil -- the option was deselected
+							return
 						end
-						local preset = presetByName[tostring(chosen)]
+						local preset = presetByLabel[tostring(chosen)]
 						if not preset then
 							return
 						end
+						selectedPresetKey = preset.Key
 						if preset.Data then
 							LV.ApplyThemeData(preset.Data)
 						else
@@ -18987,9 +19070,57 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 						end
 						WindowFunctions:Notify({
 							Title = Tr("ThemeApplied"),
-							Content = tostring(chosen),
+							Content = Tr(preset.Key),
 							Duration = 2,
 						})
+					end,
+				})
+
+				-- Called when the default theme changes (the "(default)" mark moves to the new one)
+				function LV.RefreshPresetOptions()
+					local options = PresetOptions()
+					local selectedLabel: string? = nil
+					for _, p in ipairs(presets) do
+						if p.Key == selectedPresetKey then
+							selectedLabel = PresetLabel(p)
+						end
+					end
+					presetDropdown.SetOptions(options, selectedLabel)
+				end
+
+				-- "Set as default theme" for the preset that is selected in the list above
+				themesSub:CreateButton({
+					Name = Tr("SetPresetDefault"),
+					Callback = function()
+						local preset: any = nil
+						for _, p in ipairs(presets) do
+							if p.Key == selectedPresetKey then
+								preset = p
+							end
+						end
+						if not preset then
+							WindowFunctions:Notify({
+								Title = Tr("NothingSelected"),
+								Content = Tr("SelectOneFirst"),
+								Duration = 2.5,
+							})
+							return
+						end
+						-- the library's own theme ("Default") is the base theme: choosing it means "no default theme"
+						local newKey: string? = preset.Data and preset.Key or nil
+						local function Apply()
+							LV.SaveDefaultThemeMeta("elgato theme", newKey)
+							LV.RefreshPresetOptions()
+							if LV.RefreshThemeDropdownHook then
+								LV.RefreshThemeDropdownHook()
+							end
+							WindowFunctions:Notify({
+								Title = Tr("DefaultThemeSet"),
+								Content = Tr("DefaultThemeDesc", Tr(preset.Key)),
+								Duration = 3,
+							})
+						end
+						LV.ConfirmReplaceDefaultTheme(LV.IsCurrentDefault("elgato theme", newKey), Apply)
 					end,
 				})
 
@@ -19037,6 +19168,11 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 					WindowFunctions._ThemeOptions(),
 					selectedThemeName and WindowFunctions._FormatThemeOption(selectedThemeName) or nil
 				)
+			end
+
+			-- the Preset themes section (above) refreshes this list when it changes the default theme
+			LV.RefreshThemeDropdownHook = function()
+				RefreshThemeDropdown(nil)
 			end
 
 			newThemeBox.SetActionCallback(function()
@@ -19210,21 +19346,23 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 						return
 					end
 					local cleanT = LV.SanitizeFileName(selectedThemeName, "elgato theme")
-					LV.currentDefaultThemeName = cleanT
-					if cleanT ~= "elgato theme" then
-						local _, tFile = LV.GetThemeFilePath(cleanT)
-						SaveJsonFile(LV.GetThemesRootPath(), tFile, LV.SerializeCurrentTheme())
+					local function Apply()
+						if cleanT ~= "elgato theme" then
+							local _, tFile = LV.GetThemeFilePath(cleanT)
+							SaveJsonFile(LV.GetThemesRootPath(), tFile, LV.SerializeCurrentTheme())
+						end
+						LV.SaveDefaultThemeMeta(cleanT, nil)
+						RefreshThemeDropdown(cleanT)
+						if LV.RefreshPresetOptions then
+							LV.RefreshPresetOptions() -- the preset that was the default loses its "(default)" mark
+						end
+						WindowFunctions:Notify({
+							Title = Tr("DefaultThemeSet"),
+							Content = Tr("DefaultThemeDesc", cleanT),
+							Duration = 3,
+						})
 					end
-					SaveJsonFile(LV.GetThemesRootPath(), LV.GetDefaultThemeMetaPath(), {
-						DefaultTheme = cleanT,
-						Executor = LV.ExecutorInfo.RawName,
-					})
-					RefreshThemeDropdown(cleanT)
-					WindowFunctions:Notify({
-						Title = Tr("DefaultThemeSet"),
-						Content = Tr("DefaultThemeDesc", cleanT),
-						Duration = 3,
-					})
+					LV.ConfirmReplaceDefaultTheme(LV.IsCurrentDefault(cleanT, nil), Apply)
 				end,
 			})
 
@@ -19233,8 +19371,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 			themesSub:CreateButton({
 				Name = Tr("ResetDefaultTheme"),
 				Callback = function()
-					local defName = LV.currentDefaultThemeName
-					if not defName or defName == "elgato theme" then
+					if not LV.HasDefaultTheme() then
 						WindowFunctions:Notify({
 							Title = Tr("ResetDefaultTheme"),
 							Content = Tr("NoDefaultTheme"),
@@ -19242,14 +19379,14 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 						})
 						return
 					end
+					local defName = LV.currentDefaultPresetKey and Tr(LV.currentDefaultPresetKey) or LV.currentDefaultThemeName
 					LV.ConfirmAction("reset", Tr("ConfirmResetDefaultTheme", defName), function()
-						LV.currentDefaultThemeName = "elgato theme"
-						SaveJsonFile(LV.GetThemesRootPath(), LV.GetDefaultThemeMetaPath(), {
-							DefaultTheme = "elgato theme",
-							Executor = LV.ExecutorInfo.RawName,
-						})
-						-- the dropdown stops showing "(default)" next to that theme
+						LV.SaveDefaultThemeMeta("elgato theme", nil)
+						-- the dropdowns stop showing "(default)" next to that theme
 						RefreshThemeDropdown(nil)
+						if LV.RefreshPresetOptions then
+							LV.RefreshPresetOptions()
+						end
 						WindowFunctions:Notify({
 							Title = Tr("DefaultThemeReset"),
 							Content = Tr("DefaultThemeResetDesc"),
