@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.33
+-- ELGATO UI LIBRARY - V5.35
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -14,7 +14,7 @@ local Players = game:GetService("Players")
 
 local LocalPlayer = Players.LocalPlayer
 local ElGatoLib = {}
-ElGatoLib.BuildTag = "V5.33"
+ElGatoLib.BuildTag = "V5.35"
 ElGatoLib.Name = "ElGatoUI"
 ElGatoLib.LoadAnimation = true
 ElGatoLib.ExecuteAnimation = nil
@@ -103,7 +103,7 @@ KeyServerError = "Could not reach the key server",
 WinWatermark = "Watermark",
 WinWatermarkDesc = "Shows the name, FPS, ping and time in a corner of the screen",
 WinKeybindList = "Keybind list",
-WinKeybindListDesc = "Shows the toggles that are on, with their key if they have one",
+WinKeybindListDesc = "Shows the toggles that have a keybind, with their key and an on/off switch",
 KeybindListTitle = "Keybinds",
 ExportConfig = "Export config",
 ExportPickLabel = "Config to copy",
@@ -347,7 +347,7 @@ KeyServerError = "Could not reach the key server",
 WinWatermark = "Watermark",
 WinWatermarkDesc = "Shows the name, FPS, ping and time in a corner of the screen",
 WinKeybindList = "Keybind list",
-WinKeybindListDesc = "Shows the toggles that are on, with their key if they have one",
+WinKeybindListDesc = "Shows the toggles that have a keybind, with their key and an on/off switch",
 KeybindListTitle = "Keybinds",
 ExportConfig = "Export config",
 ExportPickLabel = "Config to copy",
@@ -8529,7 +8529,181 @@ function LV.BuildSearchWindow(topBox: TextBox)
 						end
 					end))
 
-				elseif item.Kind == "Button" or item.Kind == "ScriptCard" then
+				elseif item.Kind == "ScriptCard" then
+					-- Looks like the real script card (icon, title, description and the big Execute button), not like a
+					-- small button row. The Execute button runs the script and follows its state (Executing / Executed / Failed).
+					local descText = tostring(item.Description or "")
+					local hasDesc = descText ~= ""
+					rowFrame.Size = UDim2.new(1, 0, 0, hasDesc and 100 or 92)
+					rowFrame.BackgroundColor3 = ThemeState.CardBg
+					rowFrame.BackgroundTransparency = LV.cardTransp
+					rowCorner.CornerRadius = UDim.new(0, math.min(ButtonCornerRadius, 14))
+					rowHit.Visible = false -- the card is not one big button: only Execute is
+					rowLbl.Visible = false
+
+					local scIconHolder = Instance.new("Frame")
+					scIconHolder.Position = UDim2.new(0, 12, 0, 10)
+					scIconHolder.Size = UDim2.new(0, 30, 0, 30)
+					scIconHolder.BackgroundColor3 = BrightenColor(ThemeState.CardBg, 0.07)
+					scIconHolder.BorderSizePixel = 0
+					scIconHolder.ZIndex = 58
+					scIconHolder.Parent = rowFrame
+					local scIconHolderCorner = Instance.new("UICorner")
+					scIconHolderCorner.CornerRadius = UDim.new(0, 8)
+					scIconHolderCorner.Parent = scIconHolder
+
+					local scIcon = Instance.new("ImageLabel")
+					scIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+					scIcon.Position = UDim2.new(0.5, 0, 0.5, 0)
+					scIcon.Size = UDim2.new(0, 16, 0, 16)
+					scIcon.BackgroundTransparency = 1
+					scIcon.ImageColor3 = ThemeState.IconColor
+					scIcon.ZIndex = 59
+					scIcon.Parent = scIconHolder
+					ApplyIconToImageLabel(scIcon, "terminal", "lucide")
+
+					local scTitle = Instance.new("TextLabel")
+					scTitle.Position = UDim2.new(0, 52, 0, hasDesc and 10 or 17)
+					scTitle.Size = UDim2.new(1, -64, 0, 16)
+					scTitle.BackgroundTransparency = 1
+					scTitle.Text = tostring(item.Name or "")
+					scTitle.TextColor3 = ThemeState.TextColor
+					scTitle.Font = Enum.Font.GothamBold
+					scTitle.TextSize = 12
+					scTitle.TextXAlignment = Enum.TextXAlignment.Left
+					scTitle.TextTruncate = Enum.TextTruncate.AtEnd
+					scTitle.ZIndex = 58
+					scTitle.Parent = rowFrame
+
+					local scDesc = Instance.new("TextLabel")
+					scDesc.Position = UDim2.new(0, 52, 0, 27)
+					scDesc.Size = UDim2.new(1, -64, 0, 14)
+					scDesc.BackgroundTransparency = 1
+					scDesc.Text = descText
+					scDesc.Visible = hasDesc
+					scDesc.TextColor3 = ThemeState.MutedText
+					scDesc.Font = Enum.Font.Gotham
+					scDesc.TextSize = 10
+					scDesc.TextXAlignment = Enum.TextXAlignment.Left
+					scDesc.TextTruncate = Enum.TextTruncate.AtEnd
+					scDesc.ZIndex = 58
+					scDesc.Parent = rowFrame
+
+					local scExec = Instance.new("TextButton")
+					scExec.Name = "Execute"
+					scExec.Position = UDim2.new(0, 8, 1, -44)
+					scExec.Size = UDim2.new(1, -16, 0, 36)
+					scExec.Text = ""
+					scExec.AutoButtonColor = false
+					scExec.BorderSizePixel = 0
+					scExec.ZIndex = 59
+					scExec.Parent = rowFrame
+					local scExecCorner = Instance.new("UICorner")
+					scExecCorner.CornerRadius = UDim.new(0, 12)
+					scExecCorner.Parent = scExec
+
+					local scExecIcon = Instance.new("ImageLabel")
+					scExecIcon.Size = UDim2.new(0, 14, 0, 14)
+					scExecIcon.BackgroundTransparency = 1
+					scExecIcon.ZIndex = 60
+					scExecIcon.Parent = scExec
+
+					local scExecLbl = Instance.new("TextLabel")
+					scExecLbl.Position = UDim2.new(0, 11, 0, 0)
+					scExecLbl.Size = UDim2.new(1, 0, 1, 0)
+					scExecLbl.BackgroundTransparency = 1
+					scExecLbl.Text = "Execute"
+					scExecLbl.Font = Enum.Font.GothamBold
+					scExecLbl.TextSize = 13
+					scExecLbl.ZIndex = 60
+					scExecLbl.Parent = scExec
+
+					-- icon + text are centered together as one group
+					local function LayoutScExec()
+						scExecIcon.Position = UDim2.new(0.5, -(scExecLbl.TextBounds.X / 2) - 11, 0.5, -7)
+					end
+					scExecLbl:GetPropertyChangedSignal("TextBounds"):Connect(LayoutScExec)
+					LayoutScExec()
+
+					local scState, scText = "idle", "Execute"
+					if type(item.GetCardState) == "function" then
+						local okState, curState, curText = pcall(item.GetCardState)
+						if okState and curState then
+							scState, scText = curState, curText or "Execute"
+						end
+					end
+					local scHover = false
+					local function ScPaint(animated: boolean)
+						local col
+						if scState == "ok" then
+							col = Color3.fromRGB(46, 125, 80)
+						elseif scState == "fail" then
+							col = Color3.fromRGB(150, 55, 55)
+						else
+							col = BrightenColor(ThemeState.CardBg, scHover and 0.2 or 0.12)
+						end
+						scExec.BackgroundTransparency = 0
+						if animated then
+							TweenService:Create(scExec, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+								BackgroundColor3 = col,
+							}):Play()
+						else
+							scExec.BackgroundColor3 = col
+						end
+						scExecLbl.TextColor3 = (scState == "ok" or scState == "fail") and Color3.new(1, 1, 1) or ThemeState.TextColor
+						scExecIcon.ImageColor3 = scExecLbl.TextColor3
+					end
+					local function ScApply(newState: string, text: string?, animated: boolean)
+						scState = newState
+						scExecLbl.Text = text or "Execute"
+						local iconName = "play"
+						if newState == "loading" then
+							iconName = "loader-circle"
+						elseif newState == "ok" then
+							iconName = "check"
+						elseif newState == "fail" then
+							iconName = "x"
+						end
+						ApplyIconToImageLabel(scExecIcon, iconName, "lucide")
+						ScPaint(animated)
+					end
+					ScApply(scState, scText, false)
+
+					scExec.MouseEnter:Connect(function()
+						scHover = true
+						if scState == "idle" then
+							ScPaint(true)
+						end
+					end)
+					scExec.MouseLeave:Connect(function()
+						scHover = false
+						if scState == "idle" then
+							ScPaint(true)
+						end
+					end)
+
+					-- follows the Execute button of the real card (stops listening when this row is removed)
+					if type(item.Listen) == "function" then
+						local okListen, unlisten = pcall(item.Listen, function(newState: string, text: string?)
+							if scExec.Parent then
+								ScApply(newState, text, true)
+							end
+						end)
+						if okListen and type(unlisten) == "function" then
+							rowFrame.Destroying:Connect(unlisten)
+						end
+					end
+
+					scExec.MouseButton1Click:Connect(function()
+						RecordSearch(winBox.Text)
+						if type(item.Run) == "function" then
+							item.Run()
+						elseif type(item.Activate) == "function" then
+							item.Activate()
+						end
+					end)
+
+				elseif item.Kind == "Button" then
 					local clickIconBtn = Instance.new("TextButton")
 					clickIconBtn.Size = UDim2.new(0, 26, 0, 22)
 					clickIconBtn.Position = UDim2.new(1, -34, 0.5, -11)
@@ -8557,7 +8731,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					playMiniImg.ZIndex = 60
 					playMiniImg.Parent = clickIconBtn
 					-- same click icon as the real Button elements, so it is clear this row is a button
-					ApplyIconToImageLabel(playMiniImg, item.Kind == "ScriptCard" and "play" or "mouse-pointer-click", "lucide")
+					ApplyIconToImageLabel(playMiniImg, "mouse-pointer-click", "lucide")
 					clickIconBtn.MouseEnter:Connect(function()
 						TweenService:Create(playMiniImg, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 							ImageColor3 = ThemeState.AccentLine,
@@ -14321,14 +14495,14 @@ function LV.AttachTooltip(inst: GuiObject, cfg: any)
 end
 
 -- ==========================================
--- OVERLAYS: a watermark (name, FPS, ping and time) and the keybind list: the toggles that are on (with their key if they have one).
+-- OVERLAYS: a watermark (name, FPS, ping and time) and the keybind list: only the toggles that have a keybind, with their key
+-- and a small on/off switch (same look as the toggle switch).
 -- CreateWindow({ Watermark = true, ShowKeybindList = true }) turns them on from the start; both can also be given as a
 -- table: Watermark = { Text = "My Hub", Position = "TopLeft", FPS = true, Ping = true, Time = true },
 -- ShowKeybindList = { Position = "TopRight", OnlyActive = false }. (KeybindList is the old name and still works.)
 -- Position: TopLeft, TopRight, BottomLeft or BottomRight.
--- The toggles that are on are always listed (highlighted), with their key if they have one.
--- OnlyActive = false (default) also lists the toggles that have a key but are off (dimmed);
--- OnlyActive = true lists only the toggles that are on right now.
+-- Only the toggles that have a keybind are listed. The switch shows if each one is on or off.
+-- OnlyActive = false (default) lists them all; OnlyActive = true lists only the ones that are on right now.
 -- The Window tab has a toggle for each one. They stay on screen while the window is hidden.
 -- It lives in its own function so it does not use CreateWindow's locals.
 -- ==========================================
@@ -14486,7 +14660,7 @@ LV.Overlays = (function()
 		f.AnchorPoint = anchor
 		f.Position = pos
 		f.AutomaticSize = Enum.AutomaticSize.Y
-		f.Size = UDim2.new(0, 190, 0, 0)
+		f.Size = UDim2.new(0, 220, 0, 0)
 		f.BackgroundTransparency = 0.22
 		f.BorderSizePixel = 0
 		f.Visible = false
@@ -14523,8 +14697,8 @@ LV.Overlays = (function()
 		klTitle = title
 	end
 
-	-- Every toggle that is ON is listed (with its key if it has one, highlighted). The toggles that are OFF are only
-	-- listed when they have a key and OnlyActive is false (dimmed). If there are too many, the ON ones go first.
+	-- Only the toggles that have a keybind are listed (with that key). The switch shows if each one is on or off.
+	-- If there are too many, the ones that are on go first.
 	local KL_MAX_ROWS = 14
 	local function CollectActive(): { { Name: string, Key: string, On: boolean } }
 		local entries = {}
@@ -14533,15 +14707,16 @@ LV.Overlays = (function()
 			local flagKey = tostring(ctrl.Key or "")
 			-- the library's own toggles (flags that start with "__") are not listed
 			if string.sub(flagKey, 1, 2) ~= "__" then
-				local okState, state = pcall(ctrl.Get)
-				local on = okState and state == true
 				local okKey, kb = pcall(ctrl.GetKeybind)
 				local keyText = okKey and tostring(kb or "") or ""
-				local hasKey = keyText ~= "" and keyText ~= "None" and keyText ~= "nil"
-				if on or (hasKey and not klCfg.OnlyActive) then
-					table.insert(entries, { Name = tostring(ctrl.Name), Key = hasKey and keyText or "", On = on })
-					if on then
-						onCount += 1
+				if keyText ~= "" and keyText ~= "None" and keyText ~= "nil" then
+					local okState, state = pcall(ctrl.Get)
+					local on = okState and state == true
+					if on or not klCfg.OnlyActive then
+						table.insert(entries, { Name = tostring(ctrl.Name), Key = keyText, On = on })
+						if on then
+							onCount += 1
+						end
 					end
 				end
 			end
@@ -14567,6 +14742,26 @@ LV.Overlays = (function()
 		return kept
 	end
 
+	local KL_SW_W, KL_SW_H, KL_KNOB = 30, 16, 12
+	local klRows: { { On: boolean, Name: TextLabel, Chip: TextLabel, Switch: Frame, Knob: Frame } } = {}
+
+	-- Colors / knob position of one row (same colors the toggle switch uses). animate = slide like the real toggle.
+	local function ApplyRowState(r: any, on: boolean, animate: boolean)
+		local trackColor = on and ThemeState.AccentLine or ThemeState.SidebarCard
+		local knobPos = on and UDim2.new(1, -(KL_KNOB + 2), 0.5, -KL_KNOB / 2) or UDim2.new(0, 2, 0.5, -KL_KNOB / 2)
+		r.Name.TextColor3 = on and ThemeState.TextColor or ThemeState.MutedText
+		r.Chip.BackgroundColor3 = ThemeState.SubCardBg
+		r.Chip.TextColor3 = on and ThemeState.TextColor or ThemeState.MutedText
+		r.Knob.BackgroundColor3 = ThemeState.TextColor
+		if animate then
+			TweenService:Create(r.Switch, TweenInfo.new(0.18), { BackgroundColor3 = trackColor }):Play()
+			TweenService:Create(r.Knob, TweenInfo.new(0.18), { Position = knobPos }):Play()
+		else
+			r.Switch.BackgroundColor3 = trackColor
+			r.Knob.Position = knobPos
+		end
+	end
+
 	local function RefreshKeyList()
 		if not (klFrame and klTitle and klStroke) then
 			return
@@ -14577,55 +14772,93 @@ LV.Overlays = (function()
 		klTitle.TextColor3 = ThemeState.MutedText
 		klFrame.Visible = klEnabled and #active > 0
 
+		-- the rows are only rebuilt when the list of toggles / keys changes (not when one is switched on or off)
 		local parts = {}
 		for _, a in ipairs(active) do
-			table.insert(parts, a.Name .. "\0" .. a.Key .. "\0" .. (a.On and "1" or "0"))
+			table.insert(parts, a.Name .. "\0" .. a.Key)
 		end
 		local signature = table.concat(parts, "\1")
-		if signature == klSignature then
+		if signature ~= klSignature then
+			klSignature = signature
+			table.clear(klRows)
+			for _, child in ipairs(klFrame:GetChildren()) do
+				if child.Name == "Row" then
+					child:Destroy()
+				end
+			end
+			for i, a in ipairs(active) do
+				local row = Instance.new("Frame")
+				row.Name = "Row"
+				row.Size = UDim2.new(1, 0, 0, 22)
+				row.BackgroundTransparency = 1
+				row.LayoutOrder = i
+				row.ZIndex = 86
+				row.Parent = klFrame
+
+				local sw = Instance.new("Frame")
+				sw.Name = "Switch"
+				sw.AnchorPoint = Vector2.new(1, 0.5)
+				sw.Position = UDim2.new(1, 0, 0.5, 0)
+				sw.Size = UDim2.new(0, KL_SW_W, 0, KL_SW_H)
+				sw.BorderSizePixel = 0
+				sw.ZIndex = 86
+				sw.Parent = row
+				Round(sw, KL_SW_H / 2)
+
+				local knob = Instance.new("Frame")
+				knob.Name = "Knob"
+				knob.Size = UDim2.new(0, KL_KNOB, 0, KL_KNOB)
+				knob.BorderSizePixel = 0
+				knob.ZIndex = 87
+				knob.Parent = sw
+				Round(knob, KL_KNOB / 2)
+
+				local okW, bounds = pcall(function()
+					return TextService:GetTextSize(a.Key, 10, Enum.Font.GothamBold, Vector2.new(1000, 20))
+				end)
+				local keyW = okW and bounds.X or (#a.Key * 7)
+				local chipW = math.clamp(math.ceil(keyW) + 10, 22, 96)
+
+				local chip = Instance.new("TextLabel")
+				chip.Name = "KeyChip"
+				chip.AnchorPoint = Vector2.new(1, 0.5)
+				chip.Position = UDim2.new(1, -(KL_SW_W + 6), 0.5, 0)
+				chip.Size = UDim2.new(0, chipW, 0, 16)
+				chip.BorderSizePixel = 0
+				chip.Text = a.Key
+				chip.Font = Enum.Font.GothamBold
+				chip.TextSize = 10
+				chip.TextTruncate = Enum.TextTruncate.AtEnd
+				chip.ZIndex = 86
+				chip.Parent = row
+				Round(chip, 6)
+
+				local nameLbl = Instance.new("TextLabel")
+				nameLbl.Name = "KeyName"
+				nameLbl.Size = UDim2.new(1, -(KL_SW_W + 6 + chipW + 8), 1, 0)
+				nameLbl.BackgroundTransparency = 1
+				nameLbl.Text = a.Name
+				nameLbl.Font = Enum.Font.GothamMedium
+				nameLbl.TextSize = 11
+				nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+				nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+				nameLbl.ZIndex = 86
+				nameLbl.Parent = row
+
+				local r = { On = a.On, Name = nameLbl, Chip = chip, Switch = sw, Knob = knob }
+				klRows[i] = r
+				ApplyRowState(r, a.On, false)
+			end
 			return
 		end
-		klSignature = signature
 
-		for _, child in ipairs(klFrame:GetChildren()) do
-			if child.Name == "Row" then
-				child:Destroy()
-			end
-		end
+		-- same rows: only update the state (slide the switch when a toggle changes) and the theme colors
 		for i, a in ipairs(active) do
-			local row = Instance.new("Frame")
-			row.Name = "Row"
-			row.Size = UDim2.new(1, 0, 0, 18)
-			row.BackgroundTransparency = 1
-			row.LayoutOrder = i
-			row.ZIndex = 86
-			row.Parent = klFrame
-
-			local nameLbl = Instance.new("TextLabel")
-			nameLbl.Size = UDim2.new(1, a.Key ~= "" and -54 or 0, 1, 0)
-			nameLbl.BackgroundTransparency = 1
-			nameLbl.Text = a.Name
-			nameLbl.TextColor3 = a.On and ThemeState.TextColor or ThemeState.MutedText
-			nameLbl.Font = Enum.Font.GothamMedium
-			nameLbl.TextSize = 11
-			nameLbl.TextXAlignment = Enum.TextXAlignment.Left
-			nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-			nameLbl.ZIndex = 86
-			nameLbl.Parent = row
-
-			if a.Key ~= "" then
-				local keyLbl = Instance.new("TextLabel")
-				keyLbl.AnchorPoint = Vector2.new(1, 0)
-				keyLbl.Position = UDim2.new(1, 0, 0, 0)
-				keyLbl.Size = UDim2.new(0, 50, 1, 0)
-				keyLbl.BackgroundTransparency = 1
-				keyLbl.Text = "[" .. a.Key .. "]"
-				keyLbl.TextColor3 = a.On and ThemeState.AccentLine or ThemeState.MutedText
-				keyLbl.Font = Enum.Font.GothamBold
-				keyLbl.TextSize = 11
-				keyLbl.TextXAlignment = Enum.TextXAlignment.Right
-				keyLbl.ZIndex = 86
-				keyLbl.Parent = row
+			local r = klRows[i]
+			if r then
+				local changed = r.On ~= a.On
+				r.On = a.On
+				ApplyRowState(r, a.On, changed)
 			end
 		end
 	end
@@ -15086,6 +15319,8 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 
 		local state = "idle"
 		local hovering = false
+		-- the search window shows a copy of this card; it listens here to follow the Execute button state
+		local stateListeners: { (string, string?) -> () } = {}
 		local function BtnColor(): Color3
 			if state == "ok" then
 				return Color3.fromRGB(46, 125, 80)
@@ -15120,6 +15355,9 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			end
 			ApplyIconToImageLabel(ExecIcon, iconName, "lucide")
 			PaintButton(true)
+			for _, listener in ipairs(table.clone(stateListeners)) do
+				pcall(listener, newState, ExecLbl.Text)
+			end
 		end
 		PaintButton(false)
 		SetState("idle")
@@ -15206,6 +15444,20 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		SearchableElements[#SearchableElements + 1] = {
 			Name = titleText,
 			Kind = "ScriptCard",
+			Description = descText,
+			Run = Run,
+			GetCardState = function()
+				return state, ExecLbl.Text
+			end,
+			Listen = function(listener: (string, string?) -> ()): () -> ()
+				table.insert(stateListeners, listener)
+				return function()
+					local idx = table.find(stateListeners, listener)
+					if idx then
+						table.remove(stateListeners, idx)
+					end
+				end
+			end,
 			Activate = function()
 				selectTabFn()
 				Run()
