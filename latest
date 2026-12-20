@@ -1,5 +1,9 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.38
+-- ELGATO UI LIBRARY - V5.39
+-- V5.39: el buscador solo muestra los elementos cuyo NOMBRE contiene lo que escribiste (antes tambien comparaba el tipo:
+--        escribir 'k' listaba todos los Keybind aunque su nombre no tuviera la k). Para filtrar por tipo estan los filtros.
+-- V5.38: la ventanita de keybinds ahora lista TODO lo que tiene tecla: toggles con keybind, elementos Keybind y la tecla de
+--        ocultar/mostrar de la ventana (los que no son on/off se muestran solo con su tecla, sin switch).
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -14,7 +18,7 @@ local Players = game:GetService("Players")
 
 local LocalPlayer = Players.LocalPlayer
 local ElGatoLib = {}
-ElGatoLib.BuildTag = "V5.38"
+ElGatoLib.BuildTag = "V5.39"
 ElGatoLib.Name = "ElGatoUI"
 ElGatoLib.LoadAnimation = true
 ElGatoLib.ExecuteAnimation = nil
@@ -8342,9 +8346,10 @@ function LV.BuildSearchWindow(topBox: TextBox)
 
 		local matches = 0
 		for _, item in ipairs(SearchableElements) do
+			-- Only the name is searched (plain, case-insensitive): an element shows up only if its name contains what was typed.
+			-- (The kind is no longer matched, that is what the filter chips are for: typing "k" used to list every Keybind.)
 			local matchName = string.find(string.lower(tostring(item.Name or "")), q, 1, true)
-			local matchKind = string.find(string.lower(tostring(item.Kind or "")), q, 1, true)
-			if (matchName or matchKind) and filters[item.Kind] ~= false then
+			if matchName and filters[item.Kind] ~= false then
 				matches += 1
 				local rowFrame = Instance.new("Frame")
 				rowFrame.Size = UDim2.new(1, 0, 0, 32)
