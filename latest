@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.35
+-- ELGATO UI LIBRARY - V5.37
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -14,7 +14,7 @@ local Players = game:GetService("Players")
 
 local LocalPlayer = Players.LocalPlayer
 local ElGatoLib = {}
-ElGatoLib.BuildTag = "V5.35"
+ElGatoLib.BuildTag = "V5.37"
 ElGatoLib.Name = "ElGatoUI"
 ElGatoLib.LoadAnimation = true
 ElGatoLib.ExecuteAnimation = nil
@@ -6296,6 +6296,24 @@ do
 		local IM: any = { Enabled = false, Id = nil, Allowed = false }
 		local defaultImage: string? = nil
 
+		-- LIVE image: the "Use image instead" settings (toggle / id box / undo) are applied to the owner right away, without
+		-- waiting for Apply. The owner gives onLiveImage when it opens the picker; lastLiveImage is what it shows now.
+		local onLiveImage: ((any?) -> ())? = nil
+		local lastLiveImage: string? = nil
+		local function PushLiveImage()
+			local img: string? = nil
+			if IM.Enabled and IM.Id then
+				img = IM.Id
+			end
+			if img == lastLiveImage then
+				return
+			end
+			lastLiveImage = img
+			if onLiveImage then
+				pcall(onLiveImage, img)
+			end
+		end
+
 		local function CloneStops(src: { any }): { any }
 			local out = {}
 			for i, st in ipairs(src) do
@@ -6529,6 +6547,7 @@ do
 			end
 			RefreshGradientUI()
 			SyncPickerUI(false)
+			PushLiveImage()
 		end
 
 		local function UpdateHistoryButtons()
@@ -6735,6 +6754,7 @@ do
 			RefreshGradientUI()
 			SyncPickerUI(false)
 			CommitChange(before)
+			PushLiveImage() -- off removes the image from the window right now, on shows it again
 		end
 
 		-- text typed in the box -> (text to show, valid). Only the id is needed: it becomes ElGatoUI("rbxassetid://ID")
@@ -6752,6 +6772,7 @@ do
 				IM.Id = newId
 				SyncPickerUI(false)
 				CommitChange(before)
+				PushLiveImage()
 				if settingsRefresh then
 					settingsRefresh()
 				end
@@ -7131,7 +7152,8 @@ do
 			defGradient: any?,
 			startImage: any?,
 			defImage: any?,
-			allowImage: boolean?
+			allowImage: boolean?,
+			liveImageCb: ((any?) -> ())?
 		)
 			local baseTitle = tostring(titleStr or Tr("ColorpickerTitle"))
 			pTitle:SetAttribute("BaseTitle", baseTitle)
@@ -7170,6 +7192,8 @@ do
 			if startImg then
 				LoadImage(startImg)
 			end
+			onLiveImage = IM.Allowed and liveImageCb or nil
+			lastLiveImage = (IM.Enabled and IM.Id) or nil
 			RefreshGradientUI()
 			SyncPickerUI(false)
 
@@ -11419,6 +11443,17 @@ function WindowFunctions:FloatingButton(FbConfig: any)
 	local targetPos = curPos
 	Btn.Position = UDim2.fromOffset(curPos.X, curPos.Y)
 
+	-- Float animation (up / down). One single sine whose phase advances with the frame time (so it never jumps), an
+	-- amplitude that eases between "window open" and "window hidden" (before it changed in one frame) and a light
+	-- low-pass filter so the motion has no tiny jitters. Tune it with these three numbers.
+	local FLOAT_PERIOD = 3.2 -- seconds for one full up / down cycle
+	local FLOAT_AMPLITUDE = 0.085 -- fraction of the button size (0.085 = about 4 px for a 52 px button)
+	local FLOAT_CALM = 0.65 -- strength while the window is open (1 = full, used while it is hidden)
+	local floatPhase = 0
+	local floatStrength = LV.isHidden and 1 or FLOAT_CALM
+	local floatBob = 0
+	local rippleClock = 0
+
 	-- SoftDrag: smooth follow toward the target
 	Track(RunService.RenderStepped:Connect(function(dt)
 		if not Btn.Parent then
@@ -11431,19 +11466,26 @@ function WindowFunctions:FloatingButton(FbConfig: any)
 		end
 		Btn.Position = UDim2.fromOffset(math.floor(curPos.X + 0.5), math.floor(curPos.Y + 0.5))
 
-		-- Wave: the image floats up and down (two sines, so it is not a flat back-and-forth) and the ripples
-		-- grow and fade out. It is a little calmer while the window is open and stronger while it is hidden.
+		-- Wave: the image floats up and down and the ripples grow and fade out. It is calmer while the window is
+		-- open and stronger while it is hidden (the change is eased, not instant).
 		if animated then
-			local tt = os.clock()
-			local strength = LV.isHidden and 1 or 0.6
-			local bob = (math.sin(tt * 2.2) + 0.3 * math.sin(tt * 4.6 + 1.3)) * SIZE * 0.065 * strength
+			-- a long frame (lag spike, alt-tab) must not make the motion jump
+			local step = math.min(dt, 0.1)
+			local targetStrength = LV.isHidden and 1 or FLOAT_CALM
+			floatStrength += (targetStrength - floatStrength) * (1 - math.exp(-5 * step))
+			floatPhase = (floatPhase + step * (2 * math.pi / FLOAT_PERIOD)) % (2 * math.pi)
+			local rawBob = math.sin(floatPhase) * SIZE * FLOAT_AMPLITUDE * floatStrength
+			floatBob += (rawBob - floatBob) * (1 - math.exp(-24 * step))
+			local bob = floatBob
 			Img.Position = UDim2.new(0.5, 0, 0.5, bob)
+
+			rippleClock += step
 			for i, r in ipairs(rings) do
-				local p = ((tt / 2.8) + (i - 1) * 0.5) % 1
+				local p = ((rippleClock / 2.8) + (i - 1) * 0.5) % 1
 				local grow = 1 + 0.45 * p
 				r.Frame.Size = UDim2.fromScale(grow, grow)
 				r.Frame.Position = UDim2.new(0.5, 0, 0.5, bob)
-				r.Stroke.Transparency = 1 - (1 - p) * 0.55 * strength
+				r.Stroke.Transparency = 1 - (1 - p) * 0.55 * floatStrength
 			end
 		end
 	end))
@@ -11550,6 +11592,7 @@ function WindowFunctions:FloatingButton(FbConfig: any)
 		SetAnimated = function(on: any)
 			animated = on == true
 			if not animated then
+				floatBob = 0
 				Img.Position = UDim2.fromScale(0.5, 0.5)
 				for _, r in ipairs(rings) do
 					r.Frame.Size = UDim2.fromScale(1, 1)
@@ -16326,13 +16369,23 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 				return
 			end
 			if OpenColorPickerModal then
+				-- LIVE image (window background): "Use image instead" in the picker settings is applied to the window right
+				-- away (turning it off removes the image now). Only the image changes: the color waits for Apply.
+				local liveImageCb: ((any?) -> ())? = nil
+				if isImagePicker then
+					liveImageCb = function(liveImage: any?)
+						curImage = ImageKit.Normalize(liveImage)
+						ImageKit.Paint(preview, curGradient, curImage, curColor, curAlpha, 0.9)
+						Callback(curColor, curAlpha, math.clamp(1 - curAlpha, 0, 1), curGradient, curImage)
+					end
+				end
 				OpenColorPickerModal(cpTitle, curColor, curAlpha, function(chosenCol: Color3, chosenAlpha: number, chosenGradient: any?, chosenImage: any?)
 					ApplyColorValue(chosenCol, chosenAlpha, false, chosenGradient, chosenImage)
 					if extraSyncFn then
 						extraSyncFn(curColor, curAlpha, curGradient, curImage)
 					end
 					Callback(curColor, curAlpha, math.clamp(1 - curAlpha, 0, 1), curGradient, curImage)
-				end, scriptDefaultColor, scriptDefaultAlpha, curGradient, not isThemePicker, scriptDefaultGradient, curImage, scriptDefaultImage, isImagePicker)
+				end, scriptDefaultColor, scriptDefaultAlpha, curGradient, not isThemePicker, scriptDefaultGradient, curImage, scriptDefaultImage, isImagePicker, liveImageCb)
 			end
 		end
 
