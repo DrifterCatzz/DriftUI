@@ -17119,6 +17119,8 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		-- Notify = false: no "Selected: ..." toast when choosing options (the change is already visible on the dropdown)
 		local NotifyOnSelect = DropConfig.Notify ~= false
 		local Callback = type(DropConfig.Callback) == "function" and DropConfig.Callback or function(_: any) end
+		-- SearchBar = true (default) / false: search bar at the top of the opened list that filters the options as you type
+		local HasSearchBar = DropConfig.SearchBar ~= false
 
 		local NoDefault = DropConfig.NoDefault == true
 		local PlaceholderText = tostring(DropConfig.Placeholder or Tr("SelectPlaceholder"))
@@ -17170,7 +17172,10 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		local isOpen = false
 		local optionH = 30
 		local closedH = 38
-		local openH = closedH + (#Options * (optionH + 4)) + 8
+		local searchH = 28
+		local searchOffset = HasSearchBar and (searchH + 6) or 0 -- space the search bar takes above the options
+		local SearchQuery = ""
+		local openH = closedH + searchOffset + (#Options * (optionH + 4)) + 8
 
 		local Wrapper = Instance.new("Frame")
 		Wrapper.Size = UDim2.new(1, 0, 0, closedH)
@@ -17310,7 +17315,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 
 		local OptionsHolder = Instance.new("Frame")
 		OptionsHolder.Size = UDim2.new(1, -16, 0, math.max(0, #Options * (optionH + 4)))
-		OptionsHolder.Position = UDim2.new(0, 8, 0, closedH + 2)
+		OptionsHolder.Position = UDim2.new(0, 8, 0, closedH + 2 + searchOffset)
 		OptionsHolder.BackgroundTransparency = 1
 		OptionsHolder.ZIndex = 9
 		OptionsHolder.Parent = Wrapper
@@ -17319,6 +17324,69 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		OptList.Padding = UDim.new(0, 4)
 		OptList.SortOrder = Enum.SortOrder.LayoutOrder
 		OptList.Parent = OptionsHolder
+
+		-- Search bar (SearchBar = true): filters the options of this dropdown while you type
+		local SearchFrame: any = nil
+		local SearchIcon: any = nil
+		local SearchBox: any = nil
+		if HasSearchBar then
+			SearchFrame = Instance.new("Frame")
+			SearchFrame.Name = "DropdownSearchBar"
+			SearchFrame.Size = UDim2.new(1, -16, 0, searchH)
+			SearchFrame.Position = UDim2.new(0, 8, 0, closedH + 2)
+			SearchFrame.BackgroundColor3 = ThemeState.SubCardBg
+			SearchFrame.BackgroundTransparency = LV.cardTransp
+			SearchFrame.BorderSizePixel = 0
+			SearchFrame.ZIndex = 9
+			SearchFrame.Parent = Wrapper
+
+			local searchCorner = Instance.new("UICorner")
+			searchCorner.CornerRadius = UDim.new(0, 10)
+			searchCorner.Parent = SearchFrame
+
+			SearchIcon = Instance.new("ImageLabel")
+			SearchIcon.Name = "SearchMagnifierIcon"
+			SearchIcon.Size = UDim2.new(0, 13, 0, 13)
+			SearchIcon.Position = UDim2.new(0, 10, 0.5, -6.5)
+			SearchIcon.BackgroundTransparency = 1
+			SearchIcon.ImageColor3 = ThemeState.MutedText
+			SearchIcon.ZIndex = 10
+			SearchIcon.Parent = SearchFrame
+			ApplyIconToImageLabel(SearchIcon, "search", "lucide")
+
+			SearchBox = Instance.new("TextBox")
+			SearchBox.Name = "DropdownSearchBox"
+			SearchBox.Size = UDim2.new(1, -34, 1, 0)
+			SearchBox.Position = UDim2.new(0, 28, 0, 0)
+			SearchBox.BackgroundTransparency = 1
+			SearchBox.Text = ""
+			SearchBox.PlaceholderText = Tr("SearchPlaceholder")
+			SearchBox.PlaceholderColor3 = ThemeState.MutedText
+			SearchBox.TextColor3 = ThemeState.TextColor
+			SearchBox.Font = Enum.Font.GothamMedium
+			SearchBox.TextSize = 11
+			SearchBox.TextXAlignment = Enum.TextXAlignment.Left
+			SearchBox.ClearTextOnFocus = false
+			SearchBox.ZIndex = 10
+			SearchBox.Parent = SearchFrame
+
+			LV.ApplyHoverBrighten(SearchBox, SearchFrame, function()
+				return ThemeState.SubCardBg
+			end, 0.14, 0.15)
+		end
+
+		-- Shown instead of the options when the search matches nothing
+		local NoResultsLbl = Instance.new("TextLabel")
+		NoResultsLbl.Name = "NoResultsLabel"
+		NoResultsLbl.Size = UDim2.new(1, 0, 0, optionH)
+		NoResultsLbl.BackgroundTransparency = 1
+		NoResultsLbl.Text = Tr("NoResults")
+		NoResultsLbl.TextColor3 = ThemeState.MutedText
+		NoResultsLbl.Font = Enum.Font.GothamMedium
+		NoResultsLbl.TextSize = 11
+		NoResultsLbl.Visible = false
+		NoResultsLbl.ZIndex = 10
+		NoResultsLbl.Parent = OptionsHolder
 
 		local function IsOptionSelected(optVal: any): boolean
 			local s = tostring(optVal)
@@ -17350,6 +17418,13 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			local emptyLbl = OptionsHolder:FindFirstChild("EmptyLabel")
 			if emptyLbl and emptyLbl:IsA("TextLabel") then
 				emptyLbl.TextColor3 = ThemeState.MutedText
+			end
+			NoResultsLbl.TextColor3 = ThemeState.MutedText
+			if SearchFrame then
+				SearchFrame.BackgroundColor3 = ThemeState.SubCardBg
+				SearchIcon.ImageColor3 = ThemeState.MutedText
+				SearchBox.PlaceholderColor3 = ThemeState.MutedText
+				SearchBox.TextColor3 = ThemeState.TextColor
 			end
 			RefreshOptionHighlights()
 		end)
@@ -17387,6 +17462,38 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			end
 		end
 
+		-- Shows only the options that contain the search text (case-insensitive), resizes the list and the dropdown
+		local function ApplyFilter()
+			local q = string.lower(SearchQuery)
+			local visibleCount = 0
+			for _, child in ipairs(OptionsHolder:GetChildren()) do
+				if child:IsA("TextButton") then
+					local optText = string.lower(tostring(child:GetAttribute("OptionValue")))
+					local match = q == "" or string.find(optText, q, 1, true) ~= nil
+					child.Visible = match
+					if match then
+						visibleCount += 1
+					end
+				end
+			end
+
+			local showNoResults = q ~= "" and #Options > 0 and visibleCount == 0
+			NoResultsLbl.Visible = showNoResults
+
+			local rows = visibleCount
+			if showNoResults or (EmptyText ~= nil and #Options == 0) then
+				rows = 1 -- one row reserved for the "no results" / EmptyText label
+			end
+			openH = closedH + searchOffset + (rows * (optionH + 4)) + 8
+			OptionsHolder.Size = UDim2.new(1, -16, 0, math.max(0, rows * (optionH + 4)))
+
+			if isOpen then
+				TweenService:Create(Wrapper, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+					Size = UDim2.new(1, 0, 0, openH),
+				}):Play()
+			end
+		end
+
 		local function RebuildOptions(newOpts: any, newDefault: any)
 			Options = type(newOpts) == "table" and newOpts or {}
 			if newDefault ~= nil then
@@ -17414,7 +17521,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			-- Empty state: one row of the opened list is reserved for the EmptyText label
 			local showEmpty = EmptyText ~= nil and #Options == 0
 			local rowCount = showEmpty and 1 or #Options
-			openH = closedH + (rowCount * (optionH + 4)) + 8
+			openH = closedH + searchOffset + (rowCount * (optionH + 4)) + 8
 			OptionsHolder.Size = UDim2.new(1, -16, 0, math.max(0, rowCount * (optionH + 4)))
 
 			local oldEmptyLbl = OptionsHolder:FindFirstChild("EmptyLabel")
@@ -17483,15 +17590,19 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 				end)
 			end
 
-			if isOpen then
-				TweenService:Create(Wrapper, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-					Size = UDim2.new(1, 0, 0, openH),
-				}):Play()
-			end
+			-- re-applies the current search text to the new options (also resizes the open list)
+			ApplyFilter()
 		end
 
 		local function ToggleDropdown(forceState: boolean?)
 			isOpen = (forceState ~= nil) and forceState or (not isOpen)
+			-- closing: the search is cleared so the next time it opens with every option
+			if not isOpen and SearchBox then
+				SearchBox:ReleaseFocus()
+				if SearchBox.Text ~= "" then
+					SearchBox.Text = ""
+				end
+			end
 			RefreshHeaderValue(true)
 			TweenService:Create(Wrapper, TweenInfo.new(0.24, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
 				Size = UDim2.new(1, 0, 0, isOpen and openH or closedH),
@@ -17499,6 +17610,13 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		end
 
 		RebuildOptions(Options, nil)
+
+		if SearchBox then
+			SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
+				SearchQuery = string.match(SearchBox.Text, "^%s*(.-)%s*$") or ""
+				ApplyFilter()
+			end)
+		end
 
 		HeaderBtn.MouseButton1Click:Connect(function()
 			if not LV.IsBlockedByOverlay(HeaderBtn) then
@@ -19230,6 +19348,7 @@ if LV.showUserCard and UserCardRefs and UserConfig.ProfileTab ~= false then
 		Name = Tr("UserAvatarStyle"),
 		Flag = "__UserAvatarStyle",
 		Notify = false,
+		SearchBar = false,
 		Options = styleOpts,
 		Default = styleOpts[1],
 		Callback = function(v)
@@ -19242,6 +19361,7 @@ if LV.showUserCard and UserCardRefs and UserConfig.ProfileTab ~= false then
 		Name = Tr("UserAvatarShape"),
 		Flag = "__UserAvatarShape",
 		Notify = false,
+		SearchBar = false,
 		Options = shapeOpts,
 		Default = shapeOpts[1],
 		Callback = function(v)
