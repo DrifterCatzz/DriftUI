@@ -16696,7 +16696,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		end
 
 		local PAD = 8
-		local THUMB_H = 136
+		local THUMB_H = 184
 		local WHITE = Color3.new(1, 1, 1)
 		local curTitle, curDesc = titleText, descText
 		local currentThumb = nil
@@ -16728,7 +16728,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		Thumb.Parent = Card
 
 		local thumbCorner = Instance.new("UICorner")
-		thumbCorner.CornerRadius = UDim.new(0, 12)
+		thumbCorner.CornerRadius = UDim.new(0, math.min(ButtonCornerRadius, 14)) -- same as the card background
 		thumbCorner.Parent = Thumb
 
 		-- shown until the real thumbnail is ready (or when the script has none)
@@ -17061,6 +17061,20 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		-- Gets the real code (see SM.GetSource), compiles it and runs it in its own thread,
 		-- so a script that yields never freezes the UI
 		local busy = false
+		local resolvedCode = nil -- the real Lua behind the link, downloaded in advance
+		local function Prefetch()
+			local input = scriptInput
+			resolvedCode = nil
+			if not string.find(input, "https?://") then
+				return
+			end
+			task.spawn(function()
+				local code = SM.GetSource(input)
+				if code and input == scriptInput then
+					resolvedCode = code
+				end
+			end)
+		end
 		local function Run()
 			if busy then
 				return
@@ -17070,7 +17084,10 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 				SetState("loading", "Executing...")
 				local success = false
 				local errMsg = nil
-				local code, sourceErr = SM.GetSource(scriptInput)
+				local code, sourceErr = resolvedCode, nil
+				if not code then
+					code, sourceErr = SM.GetSource(scriptInput)
+				end
 
 				if not code then
 					errMsg = sourceErr or "Could not get the script"
@@ -17212,6 +17229,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		if hubLink then
 			StartFetch(hubLink)
 		end
+		Prefetch()
 
 		-- values written by hand in the config
 		if CardConfig.Views ~= nil or CardConfig.Verified == true then
@@ -17227,8 +17245,12 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 
 		local controller = {
 			Execute = Run,
+			GetScript = function() -- the Lua that will run (nil until it is downloaded)
+				return resolvedCode
+			end,
 			SetScript = function(newInput)
 				scriptInput = tostring(newInput or "")
+				Prefetch()
 				if SM and CardConfig.AutoInfo ~= false then
 					local newLink = SM.Detect(CardConfig.Url, CardConfig.Link, CardConfig.PageUrl, scriptInput)
 					if newLink then
