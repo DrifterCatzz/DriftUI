@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.32
+-- ELGATO UI LIBRARY - V5.33
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -14,7 +14,7 @@ local Players = game:GetService("Players")
 
 local LocalPlayer = Players.LocalPlayer
 local ElGatoLib = {}
-ElGatoLib.BuildTag = "V5.31"
+ElGatoLib.BuildTag = "V5.33"
 ElGatoLib.Name = "ElGatoUI"
 ElGatoLib.LoadAnimation = true
 ElGatoLib.ExecuteAnimation = nil
@@ -103,7 +103,7 @@ KeyServerError = "Could not reach the key server",
 WinWatermark = "Watermark",
 WinWatermarkDesc = "Shows the name, FPS, ping and time in a corner of the screen",
 WinKeybindList = "Keybind list",
-WinKeybindListDesc = "Shows the toggles that have a keybind, with their keys",
+WinKeybindListDesc = "Shows the toggles that are on, with their key if they have one",
 KeybindListTitle = "Keybinds",
 ExportConfig = "Export config",
 ExportPickLabel = "Config to copy",
@@ -347,7 +347,7 @@ KeyServerError = "Could not reach the key server",
 WinWatermark = "Watermark",
 WinWatermarkDesc = "Shows the name, FPS, ping and time in a corner of the screen",
 WinKeybindList = "Keybind list",
-WinKeybindListDesc = "Shows the toggles that have a keybind, with their keys",
+WinKeybindListDesc = "Shows the toggles that are on, with their key if they have one",
 KeybindListTitle = "Keybinds",
 ExportConfig = "Export config",
 ExportPickLabel = "Config to copy",
@@ -14321,13 +14321,14 @@ function LV.AttachTooltip(inst: GuiObject, cfg: any)
 end
 
 -- ==========================================
--- OVERLAYS: a watermark (name, FPS, ping and time) and the keybind list: only the toggles that have a key, with that key.
+-- OVERLAYS: a watermark (name, FPS, ping and time) and the keybind list: the toggles that are on (with their key if they have one).
 -- CreateWindow({ Watermark = true, ShowKeybindList = true }) turns them on from the start; both can also be given as a
 -- table: Watermark = { Text = "My Hub", Position = "TopLeft", FPS = true, Ping = true, Time = true },
 -- ShowKeybindList = { Position = "TopRight", OnlyActive = false }. (KeybindList is the old name and still works.)
 -- Position: TopLeft, TopRight, BottomLeft or BottomRight.
--- OnlyActive = true lists only the toggles that are on right now; by default every toggle with a key is listed
--- (the ones that are on are highlighted, the ones that are off are dimmed).
+-- The toggles that are on are always listed (highlighted), with their key if they have one.
+-- OnlyActive = false (default) also lists the toggles that have a key but are off (dimmed);
+-- OnlyActive = true lists only the toggles that are on right now.
 -- The Window tab has a toggle for each one. They stay on screen while the window is hidden.
 -- It lives in its own function so it does not use CreateWindow's locals.
 -- ==========================================
@@ -14522,28 +14523,48 @@ LV.Overlays = (function()
 		klTitle = title
 	end
 
-	-- Only the toggles that have a keybind are listed (with that key). Each one shows if it is on or off.
+	-- Every toggle that is ON is listed (with its key if it has one, highlighted). The toggles that are OFF are only
+	-- listed when they have a key and OnlyActive is false (dimmed). If there are too many, the ON ones go first.
+	local KL_MAX_ROWS = 14
 	local function CollectActive(): { { Name: string, Key: string, On: boolean } }
-		local active = {}
+		local entries = {}
+		local onCount = 0
 		for _, ctrl in ipairs(ToggleControllers) do
 			local flagKey = tostring(ctrl.Key or "")
 			-- the library's own toggles (flags that start with "__") are not listed
 			if string.sub(flagKey, 1, 2) ~= "__" then
+				local okState, state = pcall(ctrl.Get)
+				local on = okState and state == true
 				local okKey, kb = pcall(ctrl.GetKeybind)
 				local keyText = okKey and tostring(kb or "") or ""
-				if keyText ~= "" and keyText ~= "None" and keyText ~= "nil" then
-					local okState, state = pcall(ctrl.Get)
-					local on = okState and state == true
-					if on or not klCfg.OnlyActive then
-						table.insert(active, { Name = tostring(ctrl.Name), Key = keyText, On = on })
-						if #active >= 14 then
-							break
-						end
+				local hasKey = keyText ~= "" and keyText ~= "None" and keyText ~= "nil"
+				if on or (hasKey and not klCfg.OnlyActive) then
+					table.insert(entries, { Name = tostring(ctrl.Name), Key = hasKey and keyText or "", On = on })
+					if on then
+						onCount += 1
 					end
 				end
 			end
 		end
-		return active
+		if #entries <= KL_MAX_ROWS then
+			return entries
+		end
+		local kept = {}
+		local offRoom = math.max(0, KL_MAX_ROWS - onCount)
+		local offSeen = 0
+		for _, e in ipairs(entries) do
+			if e.On then
+				if #kept < KL_MAX_ROWS then
+					table.insert(kept, e)
+				end
+			else
+				offSeen += 1
+				if offSeen <= offRoom then
+					table.insert(kept, e)
+				end
+			end
+		end
+		return kept
 	end
 
 	local function RefreshKeyList()
