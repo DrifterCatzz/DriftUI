@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.40
+-- ELGATO UI LIBRARY - V5.41
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -14,7 +14,7 @@ local Players = game:GetService("Players")
 
 local LocalPlayer = Players.LocalPlayer
 local ElGatoLib = {}
-ElGatoLib.BuildTag = "V5.40"
+ElGatoLib.BuildTag = "V5.41"
 ElGatoLib.Name = "ElGatoUI"
 ElGatoLib.LoadAnimation = true
 ElGatoLib.ExecuteAnimation = nil
@@ -4650,6 +4650,9 @@ function LV.ApplyVisibilityVisual()
 	else
 		opacity = math.clamp(visP * 1.25, 0, 1)
 	end
+	if LV.visForceOpacity then
+		opacity = LV.visForceOpacity -- the orb animation sets the opacity itself every frame
+	end
 	LV.MainScale.Scale = scale
 	LV.MainFrame.GroupTransparency = 1 - (1 - LV.rawTransparency) * opacity
 	-- real (unscaled) size of the window, to keep the scaling centered
@@ -4705,6 +4708,22 @@ function LV.StartVisibility(target: number, info: TweenInfo, onDone: (() -> ())?
 	visOnDone = onDone
 end
 
+-- Direct control (used by the orb animation): it sets the scale (from the center) and the opacity of the real window every
+-- frame, so the window itself shrinks / grows together with the orb. Call ReleaseVisibility when it is done.
+LV.VIS_RISE_PX = VIS_RISE_PX
+function LV.DriveVisibility(scale: number, opacity: number)
+	visInfo, visOnDone = nil, nil
+	LV.visMinScale, LV.visPullX, LV.visPullY = 0, 0, 0
+	visP = math.clamp(scale, 0.02, 1.5)
+	LV.visForceOpacity = math.clamp(opacity, 0, 1)
+	LV.ApplyVisibilityVisual()
+end
+
+function LV.ReleaseVisibility()
+	LV.visForceOpacity = nil
+	LV.visW, LV.visH = nil, nil
+end
+
 function LV.PlayWindowOpenAnimation()
 	LV.visibilityAnimToken += 1
 	if not LV.MainFrame.Visible then
@@ -4712,26 +4731,21 @@ function LV.PlayWindowOpenAnimation()
 		LV.ApplyVisibilityVisual()
 		LV.MainFrame.Visible = true
 	end
-	-- It was hidden with the orb animation: the orb comes out of the FloatingButton, goes back to where the window was and
-	-- grows into the window. The window itself only fades in at the end (it is invisible until then).
+	-- It was hidden with the orb animation: the orb comes out of the FloatingButton, flies back to where the window was and
+	-- grows into the window (the real window grows with it). Nothing else is animated meanwhile.
 	if LV.hiddenByOrb then
 		LV.hiddenByOrb = false
 		if LV.Orb and LV.Orb.CanPlay() then
 			LV.hiddenByMinimize = false
-			LV.visMinScale, LV.visPullX, LV.visPullY = 1, 0, 0
 			visInfo, visOnDone = nil, nil -- stop a hide fade that was still running
-			visP = 0
-			LV.ApplyVisibilityVisual()
-			LV.MainFrame.Visible = true
+			LV.MainFrame.Visible = true -- invisible until the orb has grown (the orb drives its opacity)
 			local showToken = LV.visibilityAnimToken
 			LV.Orb.PlayShow(function()
 				if showToken ~= LV.visibilityAnimToken then
 					return
 				end
-				LV.StartVisibility(1, LV.Orb.FadeInInfo, function()
-					LV.visMinScale, LV.visPullX, LV.visPullY = VIS_MIN_SCALE, 0, 0
-					LV.BlurSuppressed = false
-				end)
+				LV.visMinScale, LV.visPullX, LV.visPullY = VIS_MIN_SCALE, 0, 0
+				LV.BlurSuppressed = false
 			end)
 			return
 		end
@@ -4788,13 +4802,18 @@ function LV.PlayWindowHideAnimation(viaMinimize: boolean?)
 			LV.Orb.Cancel()
 		end
 	elseif LV.Orb and LV.Orb.CanPlay() then
-		-- there is a FloatingButton: the window becomes a small orb that flies to it and hits it (3 sparks)
+		-- there is a FloatingButton: the window itself shrinks into a small orb that flies to it and hits it (3 sparks)
 		LV.hiddenByMinimize = false
-		LV.visMinScale, LV.visPullX, LV.visPullY = 1, 0, 0
 		LV.BlurSuppressed = true
-		info = LV.Orb.FadeOutInfo
-		LV.Orb.PlayHide()
 		LV.hiddenByOrb = true
+		visInfo, visOnDone = nil, nil
+		LV.Orb.PlayHide(function()
+			-- the real window is invisible by now
+			if myToken == LV.visibilityAnimToken and LV.isHidden then
+				LV.MainFrame.Visible = false
+			end
+		end)
+		return
 	else
 		LV.hiddenByMinimize = false
 		LV.hiddenByOrb = false
@@ -4812,29 +4831,28 @@ end
 
 -- ==========================================
 -- ORB ANIMATION (hide / show when there is a FloatingButton)
--- Hide: the window shrinks into a small round orb (same color as the window background) that flies in an arc to the
---       FloatingButton and hits it: the orb pops and 3 sparks bounce back from the impact (the button gives a little bump).
--- Show: the orb comes out of the FloatingButton, flies back to the LAST position the window had and grows into the window
---       (the real window fades in over it at the end).
+-- Hide: the window ITSELF shrinks (with its content) until it is a small round orb of the window background color; then the
+--       orb flies in an arc to the FloatingButton and hits it: it pops and 3 sparks bounce back (the button gets a bump).
+-- Show: the orb comes out of the FloatingButton, flies back to the LAST position the window had and then grows into the
+--       window (the real window grows together with the orb, so it never appears on its own while the orb is still moving).
 -- Everything lives in this function (own locals). Without a FloatingButton the usual animations are used.
 -- ==========================================
 LV.Orb = (function()
 	local O = {}
 	local ORB_D = 30 -- diameter of the orb
-	local HIDE_TIME = 0.66
-	local SHOW_TIME = 0.82
+	local HIDE_TIME = 0.80
+	local SHOW_TIME = 0.92
 	local SPARK_TIME = 0.42
-	O.FadeOutInfo = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-	O.FadeInInfo = TweenInfo.new(0.26, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	local RISE = LV.VIS_RISE_PX or 10 -- the real window sits a few px lower while it is small (same number the normal animation uses)
 
 	local orbLayer: Frame? = nil
-	local sparkLayer: Frame? = nil
 	local orb: Frame? = nil
 	local orbCorner: UICorner? = nil
 	local orbStroke: UIStroke? = nil
 	local conn: RBXScriptConnection? = nil
 	local token = 0
-	local cur = { cx = 0, cy = 0, w = 0, h = 0, active = false } -- where the orb is right now (to continue if it is interrupted)
+	-- where the orb is right now (to continue from there if the animation is interrupted)
+	local cur = { cx = 0, cy = 0, w = 0, h = 0, bg = 1, op = 1, active = false }
 
 	local function Lerp(a: number, b: number, k: number): number
 		return a + (b - a) * k
@@ -4889,6 +4907,7 @@ LV.Orb = (function()
 	function O.Cancel()
 		token += 1
 		Cleanup()
+		LV.ReleaseVisibility()
 	end
 
 	local function Layer(name: string, z: number): Frame
@@ -4926,7 +4945,7 @@ LV.Orb = (function()
 		orb, orbCorner, orbStroke = o, c, s
 	end
 
-	local function Place(cx: number, cy: number, w: number, h: number, radius: number, bgT: number, strokeT: number)
+	local function Place(cx: number, cy: number, w: number, h: number, radius: number, bgT: number, strokeT: number, op: number)
 		if not (orb and orbCorner and orbStroke) then
 			return
 		end
@@ -4935,10 +4954,10 @@ LV.Orb = (function()
 		orbCorner.CornerRadius = UDim.new(0, radius)
 		orb.BackgroundTransparency = bgT
 		orbStroke.Transparency = strokeT
-		cur.cx, cur.cy, cur.w, cur.h, cur.active = cx, cy, w, h, true
+		cur.cx, cur.cy, cur.w, cur.h, cur.bg, cur.op, cur.active = cx, cy, w, h, bgT, op, true
 	end
 
-	-- the point where the orb bows: a curve instead of a straight line (it always bows upwards)
+	-- the path bows a little (a curve instead of a straight line; it always bows upwards)
 	local function ArcOffset(from: Vector2, to: Vector2, k: number): Vector2
 		local d = to - from
 		if d.Magnitude < 1 then
@@ -5009,18 +5028,38 @@ LV.Orb = (function()
 		end)
 	end
 
-	-- HIDE: window -> orb -> flight -> impact
-	function O.PlayHide()
+	-- HIDE: the window shrinks into the orb (its content shrinks with it) -> the orb flies to the button -> impact.
+	-- onWindowGone() is called when the real window has become invisible (the orb covers it by then).
+	function O.PlayHide(onWindowGone: () -> ())
+		local had = cur.active
+		local prevOrb = { cx = cur.cx, cy = cur.cy, w = cur.w, h = cur.h, bg = cur.bg, op = cur.op }
 		Cleanup()
 		token += 1
 		local my = token
-		local center, size = WindowRect()
-		LV.OrbRect = { cx = center.X, cy = center.Y, w = size.X, h = size.Y } -- the show comes back here
-		local lastTarget = ButtonCenter() or center
-		local prev = center
-		local bgStart = LV.rawTransparency or 0.3
+
+		-- full size / position of the window (what it goes back to on show)
+		local winCenter: Vector2, winSize: Vector2
+		if had and LV.OrbRect then
+			winCenter, winSize = Vector2.new(LV.OrbRect.cx, LV.OrbRect.cy), Vector2.new(LV.OrbRect.w, LV.OrbRect.h)
+		else
+			winCenter, winSize = WindowRect()
+			LV.OrbRect = { cx = winCenter.X, cy = winCenter.Y, w = winSize.X, h = winSize.Y }
+		end
+		local W, H = winSize.X, winSize.Y
+		LV.visW, LV.visH = W, H -- unscaled size of the window (so the scaling stays centered without reading AbsoluteSize)
+
+		-- start state (normal: the whole window; interrupted: wherever the orb was)
+		local startC = had and Vector2.new(prevOrb.cx, prevOrb.cy) or winCenter
+		local startW = had and prevOrb.w or W
+		local startH = had and prevOrb.h or H
+		local startBg = had and prevOrb.bg or 1
+		local startOp = had and prevOrb.op or 1
+		local windowActive = startOp > 0.001
+		local lastTarget = ButtonCenter() or winCenter
+		local prev = startC
+
 		MakeOrb()
-		Place(center.X, center.Y, size.X, size.Y, MainCornerRadius, bgStart, 1)
+		Place(startC.X, startC.Y, startW, startH, MainCornerRadius, startBg, 1, startOp)
 		local t0 = os.clock()
 		conn = RunService.RenderStepped:Connect(function()
 			if my ~= token or not orb then
@@ -5030,21 +5069,42 @@ LV.Orb = (function()
 			local target = ButtonCenter() or lastTarget -- the button can float or be dragged: follow it
 			lastTarget = target
 
-			-- window -> circle (first part)
-			local su = Ease(u / 0.45, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut)
-			-- flight: starts a bit later and speeds up toward the button
-			local pu = Ease((u - 0.22) / 0.78, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-			local pos = center:Lerp(target, pu) + ArcOffset(center, target, pu)
+			-- 1) shrink: window -> circle (the whole first half). The real window scales with it.
+			local k = Ease(u / 0.52, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut)
+			local w = Lerp(startW, ORB_D, k)
+			local h = Lerp(startH, ORB_D, k)
+			local s = math.max(w / W, 0.03)
+			-- the real window fades out while the orb becomes solid (same size and place, so it reads as one thing)
+			local opacity = startOp * (1 - Ease((u - 0.10) / 0.28, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut))
+			local bgT = Lerp(startBg, 0.04, Ease((u - 0.06) / 0.32, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut))
+			local strokeT = Lerp(1, 0.35, Ease((u - 0.25) / 0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut))
+			local radius = Lerp(MainCornerRadius * s, ORB_D / 2, k * k)
+
+			-- 2) flight: starts once it is a ball and speeds up toward the button (arc)
+			local pu = Ease((u - 0.34) / 0.66, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+			local pos = startC:Lerp(target, pu) + ArcOffset(startC, target, pu)
+			pos = pos + Vector2.new(0, (1 - s) * RISE * (1 - pu)) -- same small drop the real window has while it is small
 			local shrink = 1 - 0.25 * pu
-			local w = Lerp(size.X, ORB_D, su) * shrink
-			local h = Lerp(size.Y, ORB_D, su) * shrink
-			local radius = Lerp(MainCornerRadius, ORB_D / 2, su)
-			local bgT = Lerp(bgStart, 0.04, math.clamp(u / 0.2, 0, 1))
-			Place(pos.X, pos.Y, w, h, radius, bgT, Lerp(1, 0.35, su))
+			Place(pos.X, pos.Y, w * shrink, h * shrink, radius, bgT, strokeT, opacity)
+
+			if windowActive then
+				if opacity <= 0.002 then
+					windowActive = false
+					LV.DriveVisibility(s, 0)
+					LV.ReleaseVisibility()
+					onWindowGone()
+				else
+					LV.DriveVisibility(s, opacity)
+				end
+			end
 
 			if u >= 1 then
 				conn:Disconnect()
 				conn = nil
+				if windowActive then
+					LV.ReleaseVisibility()
+					onWindowGone()
+				end
 				local incoming = target - prev
 				local outDir = incoming.Magnitude > 0.5 and -incoming.Unit or Vector2.new(0, -1)
 				-- the orb pops against the button
@@ -5072,59 +5132,67 @@ LV.Orb = (function()
 		LV.TrackConn(conn)
 	end
 
-	-- SHOW: orb out of the button -> flight to the last window position -> grows into the window
-	-- onWindowFade() is called when the real window should start to fade in (near the end)
-	function O.PlayShow(onWindowFade: () -> ())
-		local hadOrb = cur.active
+	-- SHOW: orb out of the button -> flight to the last window position -> it grows into the window.
+	-- The real window stays invisible until the orb starts to grow, and then grows with it (same size every frame).
+	-- onDone() is called when everything is finished.
+	function O.PlayShow(onDone: () -> ())
+		local had = cur.active
 		local c0 = Vector2.new(cur.cx, cur.cy)
 		local s0 = Vector2.new(cur.w, cur.h)
 		Cleanup()
 		token += 1
 		local my = token
 
-		local rect = LV.OrbRect
 		local winCenter: Vector2, winSize: Vector2
-		if rect then
-			winCenter, winSize = Vector2.new(rect.cx, rect.cy), Vector2.new(rect.w, rect.h)
+		if LV.OrbRect then
+			winCenter, winSize = Vector2.new(LV.OrbRect.cx, LV.OrbRect.cy), Vector2.new(LV.OrbRect.w, LV.OrbRect.h)
 		else
 			winCenter, winSize = WindowRect()
 		end
-		local startPos = hadOrb and c0 or ButtonCenter() or winCenter
-		local startSize = hadOrb and s0 or Vector2.new(8, 8)
-		local bgEnd = LV.rawTransparency or 0.3
+		local W, H = winSize.X, winSize.Y
+		LV.visW, LV.visH = W, H
+		LV.DriveVisibility(0.05, 0) -- the window is there but invisible while the orb comes out and flies
+
+		local startPos = had and c0 or ButtonCenter() or winCenter
+		local startSize = had and s0 or Vector2.new(8, 8)
 		MakeOrb()
-		Place(startPos.X, startPos.Y, startSize.X, startSize.Y, startSize.X / 2, 0.04, 0.35)
+		Place(startPos.X, startPos.Y, startSize.X, startSize.Y, startSize.X / 2, 0.04, 0.35, 0)
 		local t0 = os.clock()
-		local faded = false
 		conn = RunService.RenderStepped:Connect(function()
 			if my ~= token or not orb then
 				return
 			end
 			local u = math.clamp((os.clock() - t0) / SHOW_TIME, 0, 1)
 
-			-- flight (soft landing) in the first half
-			local fu = Ease(u / 0.52, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
-			local pos = startPos:Lerp(winCenter, fu) + ArcOffset(startPos, winCenter, fu)
-			-- the orb pops to its size at the start, then grows into the window
+			-- 1) the orb pops out of the button and flies to where the window was (soft landing)
+			local fu = Ease(u / 0.5, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
 			local pop = Ease(u / 0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-			local gu = Ease((u - 0.42) / 0.58, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-			local w = Lerp(Lerp(startSize.X, ORB_D, pop), winSize.X, gu)
-			local h = Lerp(Lerp(startSize.Y, ORB_D, pop), winSize.Y, gu)
-			local radius = Lerp(ORB_D / 2, MainCornerRadius, gu)
-			local bgT = Lerp(0.04, bgEnd, gu)
-			local strokeT = Lerp(0.35, 1, gu)
-			-- at the end the orb fades out over the real window (which fades in)
-			local fade = math.clamp((u - 0.78) / 0.22, 0, 1)
-			bgT = Lerp(bgT, 1, fade)
-			strokeT = Lerp(strokeT, 1, fade)
-			Place(pos.X, pos.Y, w, h, radius, bgT, strokeT)
+			-- 2) once it is there it grows into the window
+			local gu = Ease((u - 0.5) / 0.5, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+			local w = Lerp(Lerp(startSize.X, ORB_D, pop), W, gu)
+			local h = Lerp(Lerp(startSize.Y, ORB_D, pop), H, gu)
+			local s = math.max(w / W, 0.03)
+			local pos = startPos:Lerp(winCenter, fu) + ArcOffset(startPos, winCenter, fu)
+			pos = pos + Vector2.new(0, (1 - math.min(s, 1)) * RISE * gu)
 
-			if not faded and u >= 0.74 then
-				faded = true
-				task.spawn(onWindowFade)
+			-- the real window shows up over the orb while they grow together
+			local reveal = Ease((gu - 0.12) / 0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+			local bgT = Lerp(0.04, 1, reveal)
+			local strokeT = Lerp(0.35, 1, reveal)
+			local radius = Lerp(ORB_D / 2, MainCornerRadius * s, math.clamp(gu * 2.2, 0, 1))
+			Place(pos.X, pos.Y, w, h, radius, bgT, strokeT, reveal)
+
+			if gu > 0 then
+				LV.DriveVisibility(s, reveal)
 			end
+
 			if u >= 1 then
+				conn:Disconnect()
+				conn = nil
+				LV.DriveVisibility(1, 1)
+				LV.ReleaseVisibility()
 				Cleanup()
+				onDone()
 			end
 		end)
 		LV.TrackConn(conn)
