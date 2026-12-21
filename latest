@@ -2065,9 +2065,21 @@ do
 			updated = Stamp(s.updatedAt or s.updated_at),
 			verified = s.verified == true or s.isVerified == true,
 			code = Text(s.script) ~= "" and s.script or Text(s.code),
-			raw = Text(s.rawUrl) ~= "" and s.rawUrl or (type(s.links) == "table" and Text(s.links.raw) or ""),
+			-- Septus: rawScriptUrl, or the raw link of the hub itself (/raw/<slug>?src=api) when the API gives none
+			raw = (Text(s.rawScriptUrl) ~= "" and s.rawScriptUrl)
+				or (Text(s.rawUrl) ~= "" and s.rawUrl)
+				or (type(s.links) == "table" and Text(s.links.raw) ~= "" and s.links.raw)
+				or (host .. "/raw/" .. slug .. "?src=api"),
 		}
 	end
+
+	-- Raw link of each hub (Septus). Used by SM.GetSource when the hub API gives neither code nor a raw link.
+	-- (HaxHell has no entry: its code always comes from its API.) Kept as a field of SM to not add locals here.
+	SM.RawDefault = {
+		["ScriptBlox"] = "https://rawscripts.net/raw/%s",
+		["Rscripts"] = "https://rscripts.net/raw/%s",
+		["Roblox Scripts"] = "https://robloxscripts.com/raw/%s?src=api",
+	}
 
 	local metaCache: { [string]: any } = {}
 	local metaWaiting: { [string]: { (any) -> () } } = {}
@@ -2372,19 +2384,25 @@ do
 			return nil, why
 		end
 
-		-- Waits for the hub API (same data the card shows) and returns it
+		-- Waits for the hub API and returns its entry. Like Septus, the entry is valid as soon as it brings code or a
+		-- raw link (SM.Resolve alone would drop it when the hub sends no title / image). Reuses the card's cached data.
 		local function ResolveSync(link)
-			local done, info = false, nil
-			SM.Resolve(link, function(result)
-				info = result
-				done = true
-			end)
-			local waited = 0
-			while not done and waited < 15 do
-				task.wait(0.1)
-				waited = waited + 0.1
+			local key = link.hub.id .. ":" .. link.slug
+			local cached = metaCache[key]
+			if cached and (Text(cached.code) ~= "" or Text(cached.raw) ~= "") then
+				return cached
 			end
-			return info
+			local fetcher = Fetchers[link.hub.id]
+			if not fetcher then
+				return nil
+			end
+			local ok, info = Timed(function()
+				return fetcher(link.slug)
+			end, 15)
+			if ok and type(info) == "table" and (Text(info.code) ~= "" or Text(info.raw) ~= "" or info.title ~= nil) then
+				return info
+			end
+			return nil
 		end
 
 		local LOADSTRING_PATTERN = "^%s*loadstring%s*%(%s*game:HttpGet%w*%s*%(%s*[\"']([^\"']+)[\"'][^%)]*%)%s*%)%s*%(%s*%)%s*;?%s*$"
@@ -2413,6 +2431,16 @@ do
 						local rawLink = Trim(Text(info.raw))
 						nextCode = (inline ~= "" and inline ~= url) and inline or (rawLink ~= "" and rawLink ~= url and rawLink or nil)
 					end
+					if not nextCode then
+						-- the hub API gave nothing: the raw link of the hub is tried (the page itself would only return HTML)
+						local template = SM.RawDefault[parsed.hub.id]
+						if template then
+							local rawUrl = string.format(template, parsed.slug)
+							if rawUrl ~= url then
+								nextCode = rawUrl
+							end
+						end
+					end
 				end
 				if not nextCode then
 					local body, why = FetchText(url)
@@ -2430,6 +2458,20 @@ do
 				return nil, "Could not find the script behind that link"
 			end
 			return code
+		end
+
+		-- Text for a code label (Septus: ShowCode): the code cut at 6000 characters, and the line counter.
+		-- Without code it returns the same placeholder Septus shows.
+		function SM.ForLabel(code)
+			if type(code) ~= "string" or code == "" then
+				return "-- Failed to load the script source", ""
+			end
+			local count = select(2, string.gsub(code, "\n", "\n")) + 1
+			local lines = tostring(count) .. (count == 1 and " line" or " lines")
+			if #code > 6000 then
+				return string.sub(code, 1, 6000) .. "\n-- ... " .. tostring(#code - 6000) .. " more characters", lines
+			end
+			return code, lines
 		end
 		end
 
@@ -17520,26 +17562,41 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		-- so a script that yields never freezes the UI
 		local busy = false
 		local resolvedCode = nil -- the real Lua behind the link, downloaded in advance
+		local fetchState = { token = 0, running = false } -- the download started when the card is created
 		local function Prefetch()
 			local input = scriptInput
 			resolvedCode = nil
+			fetchState.token = fetchState.token + 1
+			fetchState.running = false
 			if not string.find(input, "https?://") then
 				return
 			end
+			local token = fetchState.token
+			fetchState.running = true
 			task.spawn(function()
 				local code = SM.GetSource(input)
-				if code and input == scriptInput then
-					resolvedCode = code
+				if token == fetchState.token then
+					if code and input == scriptInput then
+						resolvedCode = code
+					end
+					fetchState.running = false
 				end
 			end)
 		end
-		-- the real Lua of this card (cached once it is downloaded)
+		-- the real Lua of this card. It comes ready from the link (Prefetch); if that download is still running
+		-- it waits for it instead of asking the hub twice, and if it failed it tries again.
 		local function GetCode()
+			local waited = 0
+			while not resolvedCode and fetchState.running and waited < 45 do
+				task.wait(0.1)
+				waited = waited + 0.1
+			end
 			if resolvedCode then
 				return resolvedCode
 			end
-			local code, err = SM.GetSource(scriptInput)
-			if code then
+			local input = scriptInput
+			local code, err = SM.GetSource(input)
+			if code and input == scriptInput then
 				resolvedCode = code
 			end
 			return code, err
@@ -17736,6 +17793,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 
 		local controller = {
 			Execute = Run,
+			GetCode = GetCode, -- the Lua behind the link (waits for the download); returns code or nil, reason
 			GetScript = function() -- the Lua that will run (nil until it is downloaded)
 				return resolvedCode
 			end,
