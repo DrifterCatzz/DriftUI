@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.49
+-- ELGATO UI LIBRARY - V5.50
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -14,7 +14,7 @@ local Players = game:GetService("Players")
 
 local LocalPlayer = Players.LocalPlayer
 local ElGatoLib = {}
-ElGatoLib.BuildTag = "V5.49"
+ElGatoLib.BuildTag = "V5.50"
 ElGatoLib.Name = "ElGatoUI"
 ElGatoLib.LoadAnimation = true
 ElGatoLib.ExecuteAnimation = nil
@@ -17492,8 +17492,75 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		TitleLbl.ZIndex = 9
 		TitleLbl.Parent = Card
 
+		-- hub tag under the title (ScriptBlox / Rscripts / HaxHell / Roblox Scripts). Only for links of those hubs.
+		local HubTag = Instance.new("Frame")
+		HubTag.Name = "HubTag"
+		HubTag.AutomaticSize = Enum.AutomaticSize.X
+		HubTag.Size = UDim2.new(0, 0, 0, 18)
+		HubTag.BackgroundTransparency = 0.82
+		HubTag.BorderSizePixel = 0
+		HubTag.Visible = false
+		HubTag.ZIndex = 9
+		HubTag.Parent = Card
+		local hubTagCorner = Instance.new("UICorner")
+		hubTagCorner.CornerRadius = UDim.new(1, 0)
+		hubTagCorner.Parent = HubTag
+		local hubTagStroke = Instance.new("UIStroke")
+		hubTagStroke.Transparency = 0.55
+		hubTagStroke.Thickness = 1
+		hubTagStroke.Parent = HubTag
+		local hubTagLayout = Instance.new("UIListLayout")
+		hubTagLayout.FillDirection = Enum.FillDirection.Horizontal
+		hubTagLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+		hubTagLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		hubTagLayout.Padding = UDim.new(0, 4)
+		hubTagLayout.Parent = HubTag
+		local hubTagPad = Instance.new("UIPadding")
+		hubTagPad.PaddingLeft = UDim.new(0, 7)
+		hubTagPad.PaddingRight = UDim.new(0, 8)
+		hubTagPad.Parent = HubTag
+		local HubTagIcon = Instance.new("ImageLabel")
+		HubTagIcon.LayoutOrder = 1
+		HubTagIcon.Size = UDim2.new(0, 11, 0, 11)
+		HubTagIcon.BackgroundTransparency = 1
+		HubTagIcon.ZIndex = 10
+		HubTagIcon.Parent = HubTag
+		ApplyIconToImageLabel(HubTagIcon, "globe", "lucide")
+		local HubTagLbl = Instance.new("TextLabel")
+		HubTagLbl.LayoutOrder = 2
+		HubTagLbl.AutomaticSize = Enum.AutomaticSize.X
+		HubTagLbl.Size = UDim2.new(0, 0, 1, 0)
+		HubTagLbl.BackgroundTransparency = 1
+		HubTagLbl.Font = Enum.Font.GothamBold
+		HubTagLbl.TextSize = 10
+		HubTagLbl.ZIndex = 10
+		HubTagLbl.Parent = HubTag
+
+		local HUB_COLORS = {
+			["ScriptBlox"] = Color3.fromRGB(96, 165, 250),
+			["Rscripts"] = Color3.fromRGB(192, 132, 252),
+			["HaxHell"] = Color3.fromRGB(251, 146, 60),
+			["Roblox Scripts"] = Color3.fromRGB(74, 222, 128),
+		}
+		local Layout -- defined below; the hub tag calls it when it appears
+		local function SetHubTag(link)
+			if not link or not link.hub then
+				return
+			end
+			local color = HUB_COLORS[link.hub.id] or ThemeState.MutedText
+			HubTag.BackgroundColor3 = color
+			hubTagStroke.Color = color
+			HubTagIcon.ImageColor3 = color
+			HubTagLbl.TextColor3 = color
+			HubTagLbl.Text = tostring(link.hub.id)
+			HubTag.Visible = true
+			if Layout then
+				Layout()
+			end
+		end
+
 		-- places game row + title under the thumbnail and sizes the card to fit
-		local function Layout()
+		function Layout()
 			local hasGame = curDesc ~= ""
 			GameLbl.Text = curDesc
 			GameRow.Visible = hasGame
@@ -17507,8 +17574,14 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 				y = y + 24
 			end
 			TitleLbl.Position = UDim2.new(0, PAD + 2, 0, y)
-			Card.Size = UDim2.new(1, 0, 0, y + 20 + 10 + 38 + PAD)
+			local tagExtra = 0
+			if HubTag.Visible then
+				HubTag.Position = UDim2.new(0, PAD + 2, 0, y + 24)
+				tagExtra = 24
+			end
+			Card.Size = UDim2.new(1, 0, 0, y + 20 + tagExtra + 10 + 38 + PAD)
 		end
+		SetHubTag(hubLink)
 		Layout()
 
 		-- the thumbnail keeps a fixed proportion of the card width, so a wider window gives a taller card
@@ -17923,6 +17996,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			end
 		end
 		local function StartFetch(link)
+			SetHubTag(link)
 			task.spawn(function()
 				SM.Resolve(link, function(info)
 					if not info or not Card.Parent then
