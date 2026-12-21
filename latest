@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.46
+-- ELGATO UI LIBRARY - V5.47
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -1780,30 +1780,90 @@ do
 
 	-- ---------- HTTP ----------
 	local BROWSER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-	local function Http(url: string, accept: string?): string?
+	-- Runs fn in its own thread and gives up after `seconds`, so a request that hangs never freezes the caller
+	local function Timed(fn: () -> any, seconds: number): (boolean, any)
+		local done, ok, result = false, false, nil
+		task.spawn(function()
+			ok, result = pcall(fn)
+			done = true
+		end)
+		local waited = 0
+		while not done and waited < seconds do
+			task.wait(0.1)
+			waited = waited + 0.1
+		end
+		if not done then
+			return false, "timed out"
+		end
+		return ok, result
+	end
+
+	-- One GET, same strategy as Septus Hub (API.HTTPRequest): the executor request() with two header sets (with and
+	-- without the Roblox ids), then game:HttpGet; every try has a time limit. Web pages (blocked / rate limited answers)
+	-- are refused. Returns the body, or nil + the reason.
+	local function Http(url: string, accept: string?): (string?, string?)
 		local env = GetEnvTable()
 		local function Nested(name: string): any
 			local lib = env[name]
 			return type(lib) == "table" and lib.request or nil
 		end
 		local req = env.request or env.http_request or Nested("syn") or Nested("fluxus") or Nested("http")
+		local why = "this executor has no HTTP function"
+
+		local function Usable(body: any): boolean
+			if type(body) ~= "string" or body == "" then
+				why = "empty response"
+				return false
+			end
+			if string.find(body, "In experience search is denied", 1, true) then
+				why = "in-experience search denied"
+				return false
+			end
+			local head = string.lower(string.sub(body, 1, 200))
+			if string.find(head, "<!doctype", 1, true) or string.find(head, "<html", 1, true) then
+				why = "the link returned a web page, not a script"
+				return false
+			end
+			return true
+		end
+
 		if type(req) == "function" then
-			local ok, res = pcall(req, { Url = url, Method = "GET", Headers = { Accept = accept or "*/*", ["User-Agent"] = BROWSER_AGENT } })
-			if ok and type(res) == "table" then
-				local resBody = res.Body
-				local code = tonumber(res.StatusCode)
-				if res.Success ~= false and type(resBody) == "string" and resBody ~= "" and (not code or (code >= 200 and code < 300)) then
-					return resBody
+			for _, withIds in ipairs({ true, false }) do
+				local headers: { [string]: string } = { ["User-Agent"] = BROWSER_AGENT, Accept = accept or "*/*" }
+				if withIds then
+					headers["Roblox-Place-Id"] = "0"
+					headers["Roblox-Game-Id"] = "0"
+					headers["Roblox-Universe-Id"] = "0"
+				end
+				local ok, res = Timed(function()
+					return req({ Url = url, Method = "GET", Headers = headers })
+				end, 8)
+				if not ok then
+					why = "request failed: " .. tostring(res)
+				elseif type(res) ~= "table" then
+					why = "empty response"
+				else
+					local status = tonumber(res.StatusCode)
+					if status and (status < 200 or status >= 300) then
+						why = "HTTP " .. tostring(status)
+					elseif Usable(res.Body) then
+						return res.Body
+					end
 				end
 			end
 		end
-		local okGet, body = pcall(function()
+
+		local okGet, body = Timed(function()
 			return game:HttpGet(url)
-		end)
-		if okGet and type(body) == "string" and body ~= "" then
-			return body
+		end, 8)
+		if okGet then
+			if Usable(body) then
+				return body
+			end
+		else
+			why = "HttpGet error " .. tostring(body)
 		end
-		return nil
+		return nil, why
 	end
 
 	local function GetJson(url: string): any?
@@ -1975,6 +2035,19 @@ do
 		end
 		if type(s) ~= "table" then
 			return nil
+		end
+		-- Septus (Src.Resolve): a row found by search has no code / raw link yet, the script endpoint of its _id does
+		local rowId = s._id or s.id
+		if type(rowId) == "string" and rowId ~= slug and Text(s.rawScript) == "" and Text(s.script) == "" and Text(s.code) == "" then
+			local detailData = GetJson(host .. "/api/v2/script?id=" .. HttpService:UrlEncode(rowId))
+			local detail = First(detailData and detailData.script)
+			if type(detail) == "table" then
+				for key, value in pairs(detail) do
+					if s[key] == nil or s[key] == "" then
+						s[key] = value
+					end
+				end
+			end
 		end
 		local place = type(s.game) == "table" and s.game or {}
 		local gameImage = Abs(place.thumbnailUrl, host)
@@ -2316,72 +2389,9 @@ do
 			return false
 		end
 
-		local function Timed(fn, seconds)
-			local done, ok, result = false, false, nil
-			task.spawn(function()
-				ok, result = pcall(fn)
-				done = true
-			end)
-			local waited = 0
-			while not done and waited < seconds do
-				task.wait(0.1)
-				waited = waited + 0.1
-			end
-			if not done then
-				return false, "timed out"
-			end
-			return ok, result
-		end
-
 		-- Downloads a text file (script). Returns body, or nil + reason. Refuses web pages.
 		local function FetchText(url)
-			local env = GetEnvTable()
-			local function Nested(name)
-				local lib = env[name]
-				return type(lib) == "table" and lib.request or nil
-			end
-			local req = env.request or env.http_request or Nested("syn") or Nested("fluxus") or Nested("http")
-			local why = "this executor has no HTTP function"
-			if type(req) == "function" then
-				for _, withIds in ipairs({ true, false }) do
-					local headers = { ["User-Agent"] = BROWSER_AGENT, Accept = "*/*" }
-					if withIds then
-						headers["Roblox-Place-Id"] = "0"
-						headers["Roblox-Game-Id"] = "0"
-						headers["Roblox-Universe-Id"] = "0"
-					end
-					local ok, res = Timed(function()
-						return req({ Url = url, Method = "GET", Headers = headers })
-					end, 10)
-					if not ok then
-						why = "request failed: " .. tostring(res)
-					elseif type(res) ~= "table" then
-						why = "empty response"
-					else
-						local status = tonumber(res.StatusCode)
-						local body = res.Body
-						if status and (status < 200 or status >= 300) then
-							why = "HTTP " .. tostring(status)
-						elseif type(body) ~= "string" or body == "" then
-							why = "empty response"
-						elseif LooksLikeHtml(body) then
-							why = "the link returned a web page, not a script"
-						else
-							return body
-						end
-					end
-				end
-			end
-			local okGet, body = Timed(function()
-				return game:HttpGet(url)
-			end, 10)
-			if okGet and type(body) == "string" and body ~= "" then
-				if LooksLikeHtml(body) then
-					return nil, "the link returned a web page, not a script"
-				end
-				return body
-			end
-			return nil, why
+			return Http(url, "*/*")
 		end
 
 		-- Waits for the hub API and returns its entry. Like Septus, the entry is valid as soon as it brings code or a
@@ -2389,6 +2399,16 @@ do
 		local function ResolveSync(link)
 			local key = link.hub.id .. ":" .. link.slug
 			local cached = metaCache[key]
+			if cached and (Text(cached.code) ~= "" or Text(cached.raw) ~= "") then
+				return cached
+			end
+			-- the card is already asking this hub for its info (SM.Resolve): wait for that answer instead of asking twice
+			local waitedFor = 0
+			while metaWaiting[key] and waitedFor < 15 do
+				task.wait(0.1)
+				waitedFor = waitedFor + 0.1
+			end
+			cached = metaCache[key]
 			if cached and (Text(cached.code) ~= "" or Text(cached.raw) ~= "") then
 				return cached
 			end
@@ -11313,7 +11333,7 @@ end)
 -- ==========================================
 -- SCRIPT PREVIEW: window that opens when a script card is clicked. It shows the real Lua that Execute runs
 -- (the same code the card resolves from its link: see ElGatoLib._ScriptMeta.GetSource), with its line count and a Copy button.
--- LV.OpenScriptPreview({ Title, Game, GameIcon, GetCode = function() return code, err end, Run, GetState, Listen })
+-- LV.OpenScriptPreview({ Title, Game, GameIcon, GetCode = function() return code, err end, Peek = function() return code or nil end, Run, GetState, Listen })
 -- ==========================================
 function LV.BuildScriptPreview()
 	local Z = 70
@@ -11638,8 +11658,20 @@ function LV.BuildScriptPreview()
 		GameLbl.Position = UDim2.new(0, GameIcon.Visible and 60 or 16, 0, 33)
 		TitleLbl.Size = UDim2.new(1, -(GameIcon.Visible and 112 or 68), 0, 20)
 		GameLbl.Size = TitleLbl.Size
-		CodeLbl.Text = "Loading script..."
-		LineCount.Text = ""
+		-- the card downloads its script when it is created: if it is already there, it goes straight into the label
+		local peeked: string? = nil
+		if type(data.Peek) == "function" then
+			local okPeek, ready = pcall(data.Peek)
+			if okPeek and type(ready) == "string" and ready ~= "" then
+				peeked = ready
+			end
+		end
+		if peeked then
+			ShowCode(session, peeked)
+		else
+			CodeLbl.Text = "Loading script..."
+			LineCount.Text = ""
+		end
 		CodeScroll.CanvasPosition = Vector2.zero
 
 		if unlisten then
@@ -11674,6 +11706,9 @@ function LV.BuildScriptPreview()
 		TweenService:Create(panelScale, TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Scale = 1 }):Play()
 
 		task.spawn(function()
+			if peeked then
+				return
+			end
 			local ok, code, err = pcall(function()
 				if type(data.GetCode) == "function" then
 					return data.GetCode()
@@ -17575,6 +17610,13 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			fetchState.running = true
 			task.spawn(function()
 				local code = SM.GetSource(input)
+				if not code and token == fetchState.token then
+					-- one more try a few seconds later (a busy hub or a request that timed out)
+					task.wait(3)
+					if token == fetchState.token then
+						code = SM.GetSource(input)
+					end
+				end
 				if token == fetchState.token then
 					if code and input == scriptInput then
 						resolvedCode = code
@@ -17663,6 +17705,9 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 				Game = curDesc,
 				GameIcon = currentGameIcon,
 				GetCode = GetCode,
+				Peek = function() -- the code that was downloaded when the card was created (nil while it is still loading)
+					return resolvedCode
+				end,
 				Run = Run,
 				GetState = function()
 					return state, ExecLbl.Text
