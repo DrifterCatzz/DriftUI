@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.47
+-- ELGATO UI LIBRARY - V5.48
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -14,7 +14,7 @@ local Players = game:GetService("Players")
 
 local LocalPlayer = Players.LocalPlayer
 local ElGatoLib = {}
-ElGatoLib.BuildTag = "V5.47"
+ElGatoLib.BuildTag = "V5.48"
 ElGatoLib.Name = "ElGatoUI"
 ElGatoLib.LoadAnimation = true
 ElGatoLib.ExecuteAnimation = nil
@@ -1975,68 +1975,41 @@ do
 		return nil
 	end
 
+	-- Rscripts: its API needs a key (401 UNAUTHORIZED), so the public page of the script is read instead:
+	-- og:title (name), og:image (thumbnail) and the raw link written in the page.
 	Fetchers["Rscripts"] = function(slug)
 		local host = "https://rscripts.net"
-		local apiHost = "https://api.rscripts.net"
-		-- current API: api.rscripts.net/v1/scripts/<slug> -> { data = { title, imageUrl, rawScript, game = {...} } }
-		local data = GetJson(apiHost .. "/v1/scripts/" .. slug)
-		local s = First(data and (data.data or data.script))
-		-- old API of the site, kept as a fallback
-		if type(s) ~= "table" or (s.title == nil and s.name == nil) then
-			data = GetJson(host .. "/api/v2/script?id=" .. slug)
-			s = First(data and (data.script or data.data))
-		end
-		if type(s) ~= "table" or (s.title == nil and s.name == nil) then
-			s = FindBySlug(apiHost .. "/v1/scripts?limit=48&q=", slug, function(d)
-				return d.data or d.scripts
-			end, function(row)
-				return row.slug or row.id
-			end)
-		end
-		s = type(s) == "table" and s or {}
-
-		local place = type(s.game) == "table" and s.game or {}
-		local gameImage = Abs(place.thumbnailUrl, host)
-			or Abs(place.logoUrl, host)
-			or Abs(place.imageUrl, host)
-			or Abs(place.imgurl, host)
-		local title = s.title or s.name
-		local image = Abs(s.imageUrl, host) or Abs(s.image, host) or Abs(s.thumbnailUrl, host)
-		local pageRaw = nil
-
-		-- last resort: the script page itself (og:title / og:image / raw link) when the API gave no title or no image
-		if title == nil or image == nil then
-			local html = Http(host .. "/script/" .. slug, "text/html")
-			if html then
-				if title == nil then
-					local t = SM.PageMeta(html, "og:title")
-					title = t and (string.gsub(string.gsub(t, "%s*[%-|]%s*Rscripts.*$", ""), "%s*[%-|]%s*RScripts.*$", ""))
-				end
-				image = image or Abs(SM.PageMeta(html, "og:image"), host)
-				pageRaw = string.match(html, "https://rscripts%.net/raw/[^\"'%s<>\\]+")
-			end
-		end
-		if title == nil and image == nil and gameImage == nil then
+		local html = Http(host .. "/script/" .. slug, "text/html,application/xhtml+xml")
+		if not html then
 			return nil
 		end
-
+		local title = SM.PageMeta(html, "og:title") or SM.PageMeta(html, "twitter:title")
+		if title then
+			-- removes the site name at the end ("... | Rscripts", "... - Rscripts.net")
+			for _, sep in ipairs({ " | ", " - ", " \226\128\147 ", " \226\128\148 " }) do
+				local last, pos = nil, 1
+				while true do
+					local f = string.find(title, sep, pos, true)
+					if not f then
+						break
+					end
+					last, pos = f, f + 1
+				end
+				if last and string.find(string.lower(string.sub(title, last)), "rscripts", 1, true) then
+					title = string.sub(title, 1, last - 1)
+					break
+				end
+			end
+		end
+		local image = Abs(SM.PageMeta(html, "og:image") or SM.PageMeta(html, "twitter:image"), host)
+		local raw = string.match(html, "https://rscripts%.net/raw/[^\"'%s<>\\]+")
+		if title == nil and image == nil then
+			return nil
+		end
 		return {
 			title = title,
-			game = place.title or place.name,
-			image = image or gameImage,
-			gameImage = gameImage,
-			gameIcon = gameImage,
-			views = ViewsOf(s),
-			created = Stamp(s.createdAt or s.created_at or s.publishedAt or s.date),
-			updated = Stamp(s.updatedAt or s.lastUpdated or s.updated_at or s.bumpedAt),
-			verified = s.isVerified == true
-				or (type(s.risk) == "table" and s.risk.level == "Safe")
-				or (type(s.creator) == "table" and s.creator.isVerified == true),
-			code = Text(s.script) ~= "" and s.script or Text(s.code),
-			raw = (Text(s.rawScript) ~= "" and s.rawScript)
-				or (Text(s.rawScriptUrl) ~= "" and s.rawScriptUrl)
-				or pageRaw
-				or (host .. "/raw/" .. slug),
+			image = image,
+			raw = raw or (host .. "/raw/" .. slug),
 		}
 	end
 
