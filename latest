@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.48
+-- ELGATO UI LIBRARY - V5.49
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -14,7 +14,7 @@ local Players = game:GetService("Players")
 
 local LocalPlayer = Players.LocalPlayer
 local ElGatoLib = {}
-ElGatoLib.BuildTag = "V5.48"
+ElGatoLib.BuildTag = "V5.49"
 ElGatoLib.Name = "ElGatoUI"
 ElGatoLib.LoadAnimation = true
 ElGatoLib.ExecuteAnimation = nil
@@ -1947,7 +1947,10 @@ do
 		end
 		local place = type(s.game) == "table" and s.game or {}
 		local gameImage = Abs(place.imageUrl, host)
+		local tags = SM.FetchTags(s, host .. "/script/" .. slug)
 		return {
+			paid = tags.paid,
+			key = tags.key,
 			title = s.title,
 			game = place.name,
 			image = Abs(s.image, host) or gameImage,
@@ -1960,6 +1963,83 @@ do
 			code = Text(s.script) ~= "" and s.script or Text(s.code),
 			raw = "https://rawscripts.net/raw/" .. slug,
 		}
+	end
+
+	-- ---------- tags of a script: paid / key system (only what the hub says; nothing is guessed) ----------
+	-- text like "[Free · Mobile Ready · Key System]" or a meta description -> paid?, key system?
+	function SM.ParseTags(text: any): (boolean, boolean)
+		local low = string.lower(tostring(text or ""))
+		local paid = string.find(low, "%f[%a]paid%f[%A]") ~= nil
+		local keyless = string.find(low, "keyless", 1, true) or string.find(low, "no key", 1, true)
+			or string.find(low, "without key", 1, true)
+		local keyed = string.find(low, "key system", 1, true) or string.find(low, "key required", 1, true)
+			or string.find(low, "requires a key", 1, true)
+		return paid, (not keyless) and keyed ~= nil
+	end
+
+	-- looks for the paid / key fields of a hub API object (the names are different in each hub)
+	function SM.DetectTags(obj: any): { paid: boolean, key: boolean, known: boolean }
+		local out = { paid = false, key = false, known = false }
+		local function Scan(t: any)
+			for k, v in pairs(t) do
+				if type(k) == "string" then
+					local name = string.lower(k)
+					if type(v) == "boolean" then
+						if name == "paid" or name == "ispaid" then
+							out.known = true
+							out.paid = out.paid or v
+						elseif name == "key" or name == "haskey" or name == "keysystem" or name == "key_system"
+							or name == "haskeysystem" or name == "keyrequired" or name == "requireskey" or name == "iskeyed" then
+							out.known = true
+							out.key = out.key or v
+						end
+					elseif type(v) == "string" then
+						if name == "keylink" or name == "keyurl" or name == "key_link" then
+							out.known = true
+							out.key = out.key or v ~= ""
+						elseif name == "scripttype" or name == "price" or name == "pricing" or name == "access"
+							or name == "accesstype" or name == "tier" or name == "plan" then
+							out.known = true
+							local low = string.lower(v)
+							if string.find(low, "paid", 1, true) or string.find(low, "premium", 1, true) then
+								out.paid = true
+							end
+						end
+					end
+				end
+			end
+		end
+		if type(obj) == "table" then
+			Scan(obj)
+			for _, sub in ipairs({ "flags", "meta", "info", "source" }) do
+				if type(obj[sub]) == "table" then
+					Scan(obj[sub])
+				end
+			end
+		end
+		return out
+	end
+
+	-- when the API says nothing about it, the public page of the script is read (meta description + "Price" / "Access")
+	function SM.PageTags(url: string): (boolean, boolean)
+		local html = Http(url, "text/html,application/xhtml+xml")
+		if not html then
+			return false, false
+		end
+		local desc = SM.PageMeta(html, "og:description") or SM.PageMeta(html, "description") or ""
+		local _, key = SM.ParseTags(desc)
+		local plain = string.gsub(string.gsub(string.gsub(html, "<script.-</script>", " "), "<style.-</style>", " "), "<[^>]+>", " ")
+		local price = string.match(plain, "Price%s+(%a+)") or string.match(plain, "Access:%s*(%a+)")
+		local low = price and string.lower(price) or ""
+		return low == "paid" or low == "premium", key
+	end
+
+	function SM.FetchTags(obj: any, pageUrl: string): { paid: boolean, key: boolean }
+		local tags = SM.DetectTags(obj)
+		if not tags.known then
+			tags.paid, tags.key = SM.PageTags(pageUrl)
+		end
+		return tags
 	end
 
 	-- reads one <meta property="og:..."> of a page (used when a hub API does not answer)
@@ -2006,9 +2086,18 @@ do
 		if title == nil and image == nil then
 			return nil
 		end
+		-- the description starts with the tags of the script: "[Free · Mobile Ready · Key System] ..."
+		local paid, key = false, false
+		local desc = SM.PageMeta(html, "og:description") or SM.PageMeta(html, "description")
+		local bracket = desc and string.match(desc, "^%s*%[([^%]]*)%]")
+		if bracket then
+			paid, key = SM.ParseTags(bracket)
+		end
 		return {
 			title = title,
 			image = image,
+			paid = paid,
+			key = key,
 			raw = raw or (host .. "/raw/" .. slug),
 		}
 	end
@@ -2030,7 +2119,10 @@ do
 		local place = type(s.game) == "table" and s.game or {}
 		local media = type(s.media) == "table" and s.media or {}
 		local gameImage = Abs(place.thumbnailUrl, host) or Abs(place.iconUrl, host)
+		local tags = SM.FetchTags(s, host .. "/scripts/" .. slug)
 		return {
+			paid = tags.paid,
+			key = tags.key,
 			title = s.title,
 			game = place.name,
 			image = Abs(media.thumbnailUrl, host) or gameImage,
@@ -2068,7 +2160,10 @@ do
 		end
 		local place = type(s.game) == "table" and s.game or {}
 		local gameImage = Abs(place.iconUrl, host)
+		local tags = SM.FetchTags(s, host .. "/script/" .. slug)
 		return {
+			paid = tags.paid,
+			key = tags.key,
 			title = s.title,
 			game = place.name,
 			image = Abs(s.image, host) or gameImage,
@@ -17328,6 +17423,33 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		verifiedStroke.Thickness = 1
 		verifiedStroke.Parent = VerifiedPill
 
+		-- tags: only shown when the hub says the script is paid / has a key system (bottom right of the thumbnail)
+		local TagRow = Instance.new("Frame")
+		TagRow.Name = "Tags"
+		TagRow.AnchorPoint = Vector2.new(1, 1)
+		TagRow.Position = UDim2.new(1, -8, 1, -8)
+		TagRow.AutomaticSize = Enum.AutomaticSize.X
+		TagRow.Size = UDim2.new(0, 0, 0, 22)
+		TagRow.BackgroundTransparency = 1
+		TagRow.ZIndex = 12
+		TagRow.Parent = Thumb
+		local tagLayout = Instance.new("UIListLayout")
+		tagLayout.FillDirection = Enum.FillDirection.Horizontal
+		tagLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+		tagLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+		tagLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		tagLayout.Padding = UDim.new(0, 5)
+		tagLayout.Parent = TagRow
+
+		local PaidPill, PaidLbl = MakePill("Paid", "dollar-sign", Color3.fromRGB(217, 119, 6), 0.1)
+		PaidPill.LayoutOrder = 1
+		PaidPill.Parent = TagRow
+		PaidLbl.Text = "Paid"
+		local KeyPill, KeyLbl = MakePill("KeySystem", "key-round", Color3.fromRGB(220, 38, 38), 0.1)
+		KeyPill.LayoutOrder = 2
+		KeyPill.Parent = TagRow
+		KeyLbl.Text = "Key System"
+
 		-- ===== game + title =====
 		local GameRow = Instance.new("Frame")
 		GameRow.Name = "GameRow"
@@ -17454,6 +17576,12 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			end
 			if info.verified == true then
 				VerifiedPill.Visible = true
+			end
+			if info.paid == true then
+				PaidPill.Visible = true
+			end
+			if info.key == true then
+				KeyPill.Visible = true
 			end
 		end
 
@@ -17615,6 +17743,21 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			end
 			return code, err
 		end
+		-- error notification with the text that came out (the error of the script, of the download or of the compile)
+		local function ReportError(text: any)
+			local msg = tostring(text or "Unknown error")
+			if #msg > 260 then
+				msg = string.sub(msg, 1, 257) .. "..."
+			end
+			pcall(function()
+				WindowFunctions:Notify({
+					Type = "error",
+					Title = "Script error",
+					Content = msg,
+					Duration = 7,
+				})
+			end)
+		end
 		local function Run()
 			if busy then
 				return
@@ -17635,13 +17778,43 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 					else
 						local fn, compileErr = compile(code)
 						if type(fn) == "function" then
-							success = true
+							-- errors printed in the output (red lines) during the first seconds are shown as notifications too
+							local reported = 0
+							local logConn = nil
+							local okLog = pcall(function()
+								logConn = game:GetService("LogService").MessageOut:Connect(function(text, msgType)
+									if msgType == Enum.MessageType.MessageError and reported < 3 then
+										reported += 1
+										ReportError(text)
+									end
+								end)
+							end)
+							if okLog and logConn then
+								task.delay(4, function()
+									logConn:Disconnect()
+								end)
+							end
+
+							local runErrMsg: string? = nil
+							local settled = false
 							task.spawn(function()
 								local okRun, runErr = pcall(fn)
 								if not okRun then
 									warn("[ElGatoUI] Script error: " .. tostring(runErr))
+									if settled then
+										reported += 1
+										ReportError(runErr)
+									else
+										runErrMsg = tostring(runErr)
+									end
 								end
 							end)
+							settled = true
+							if runErrMsg then
+								errMsg = runErrMsg
+							else
+								success = true
+							end
 						else
 							errMsg = tostring(compileErr)
 						end
@@ -17652,6 +17825,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 					SetState("ok", "Executed")
 				else
 					warn("[ElGatoUI] Script card: " .. tostring(errMsg))
+					ReportError(errMsg)
 					SetState("fail", "Failed")
 				end
 				pcall(Callback, success, errMsg)
