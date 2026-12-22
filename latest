@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.50
+-- ELGATO UI LIBRARY - V5.51
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -14,7 +14,7 @@ local Players = game:GetService("Players")
 
 local LocalPlayer = Players.LocalPlayer
 local ElGatoLib = {}
-ElGatoLib.BuildTag = "V5.50"
+ElGatoLib.BuildTag = "V5.51"
 ElGatoLib.Name = "ElGatoUI"
 ElGatoLib.LoadAnimation = true
 ElGatoLib.ExecuteAnimation = nil
@@ -4948,6 +4948,14 @@ local createdBlurEffect: BlurEffect? = nil
 local UIBlurCleanup: (() -> ())? = nil
 
 function LV.DestroyInstanceCleanly()
+	-- Closing the hub turns OFF everything that was active (toggles, dropdowns, sliders). LV.Closing is set first so the
+	-- auto save does not write that "everything off" state into the config: the next time, the config still has your values.
+	if not LV.Closing then
+		LV.Closing = true
+		if type(LV.DeactivateAll) == "function" then
+			pcall(LV.DeactivateAll)
+		end
+	end
 	table.clear(ComboBindings) -- this window's key bindings (hide/show key, toggle keybinds)
 	if UIBlurCleanup then
 		pcall(UIBlurCleanup)
@@ -8888,6 +8896,38 @@ local ColorPickerControllers: { any } = {}
 local TextBoxControllers: { any } = {}
 local DropdownControllers: { any } = {}
 local KeybindControllers: { any } = {}
+
+-- Turns off everything the user had active, calling each element's callback with its "off" value:
+--   toggles -> false | multi dropdowns -> {} (nothing selected) | dropdowns -> nil | sliders -> their Default value
+-- Buttons and script cards have no state (what a script already did cannot be undone). Library toggles (flags "__...")
+-- and library dropdowns are left alone. Every element runs in its own thread, so a callback that yields never blocks the close.
+function LV.DeactivateAll()
+	local function Run(ctrl: any)
+		if type(ctrl.Deactivate) == "function" then
+			task.spawn(function()
+				local ok, err = pcall(ctrl.Deactivate)
+				if not ok then
+					warn("[ElGatoUI] Could not turn off '" .. tostring(ctrl.Name or ctrl.Key) .. "': " .. tostring(err))
+				end
+			end)
+		end
+	end
+	for _, ctrl in ipairs(ToggleControllers) do
+		if string.sub(tostring(ctrl.Key or ""), 1, 2) ~= "__" then
+			Run(ctrl)
+		end
+	end
+	for _, dd in ipairs(DropdownControllers) do
+		if not dd.IsSystemDropdown then
+			Run(dd)
+		end
+	end
+	for _, sld in ipairs(SliderControllers) do
+		if string.sub(tostring(sld.Key or ""), 1, 2) ~= "__" then
+			Run(sld)
+		end
+	end
+end
 
 local SearchBox: TextBox? = nil
 LV.searchDropdownOpen = false
@@ -14458,7 +14498,7 @@ function LV.BuildConfigAuto(cfgSub: any, getSelected: () -> string?, refreshDrop
 			local baselineName: string? = nil
 			local lastSnap: string? = nil
 			local pendingSnap: string? = nil
-			while auto.AutoSave and myToken == saveToken and LV.MainFrame.Parent do
+			while auto.AutoSave and myToken == saveToken and LV.MainFrame.Parent and not LV.Closing do
 				task.wait(0.5)
 				local name = ActiveTarget()
 				if not name then
@@ -18297,6 +18337,11 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			Set = function(val: boolean)
 				ApplyState(val, true)
 			end,
+			Deactivate = function()
+				if State then
+					ApplyState(false, true)
+				end
+			end,
 			GetKeybind = function()
 				return LV.ComboToString(currentKeybind or storedKeybind)
 			end,
@@ -18530,6 +18575,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			minVal, maxVal = maxVal, minVal
 		end
 		local curVal = math.clamp(tonumber(SldConfig.Default) or minVal, minVal, maxVal)
+		local sldDefault = curVal
 		local Callback = type(SldConfig.Callback) == "function" and SldConfig.Callback or function(_: number) end
 
 		local function FormatSliderNumber(n: number): string
@@ -18775,6 +18821,11 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 				local applied = SetSliderValue(v)
 				valBox.Text = FormatSliderNumber(applied)
 				return applied
+			end,
+			Deactivate = function()
+				if curVal ~= sldDefault then
+					SetSliderValue(sldDefault)
+				end
 			end,
 		}
 		LV.RegisterSaveable(sldCtrl, SldConfig)
@@ -19705,12 +19756,27 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 				end
 				return SelectedSingle
 			end,
+			Deactivate = function()
+				if IsMulti then
+					if next(SelectedMultiMap) ~= nil then
+						table.clear(SelectedMultiMap)
+						pcall(RefreshHeaderValue, true)
+						pcall(RefreshOptionHighlights)
+						Callback(GetMultiSelectedList())
+					end
+				elseif SelectedSingle ~= nil then
+					SelectedSingle = nil
+					pcall(RefreshHeaderValue, true)
+					pcall(RefreshOptionHighlights)
+					Callback(nil)
+				end
+			end,
 			SetValue = function(v: any, fireCb: boolean?)
 				if IsMulti and type(v) == "table" then
 					table.clear(SelectedMultiMap)
 					for k, val in pairs(v) do
 						if type(k) == "number" then
-							SelectedMultiMap[tostring(v)] = true
+							SelectedMultiMap[tostring(val)] = true
 						elseif val == true then
 							SelectedMultiMap[tostring(k)] = true
 						end
