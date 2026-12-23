@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.51
+-- ELGATO UI LIBRARY - V5.52
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -14,7 +14,7 @@ local Players = game:GetService("Players")
 
 local LocalPlayer = Players.LocalPlayer
 local ElGatoLib = {}
-ElGatoLib.BuildTag = "V5.51"
+ElGatoLib.BuildTag = "V5.52"
 ElGatoLib.Name = "ElGatoUI"
 ElGatoLib.LoadAnimation = true
 ElGatoLib.ExecuteAnimation = nil
@@ -3931,11 +3931,48 @@ local MaxSizeVec: Vector2 = typeof(Config.MaxSize) == "Vector2" and Config.MaxSi
 -- Key to hide/show the window.
 -- Config.WindowKeybind accepts an Enum.KeyCode (Enum.KeyCode.K), its name ("K") or a combo of up to 3 keys ("E+RightShift+T").
 -- Config.ToggleKey is still accepted for compatibility with old scripts.
-function LV.ParseKeyCode(raw: any): Enum.KeyCode?
-	if typeof(raw) == "EnumItem" and raw.EnumType == Enum.KeyCode then
-		return raw
+-- Mouse buttons can be part of a keybind too (alone or with keys: "Mouse2", "E+Mouse1").
+-- They are saved as "Mouse1" / "Mouse2" / "Mouse3"; "MouseButton1", "LMB", "RMB", "MMB" are accepted too.
+LV.MOUSE_NAMES = {
+	[Enum.UserInputType.MouseButton1] = "Mouse1",
+	[Enum.UserInputType.MouseButton2] = "Mouse2",
+	[Enum.UserInputType.MouseButton3] = "Mouse3",
+}
+LV.MOUSE_ALIASES = {
+	mouse1 = Enum.UserInputType.MouseButton1,
+	mousebutton1 = Enum.UserInputType.MouseButton1,
+	lmb = Enum.UserInputType.MouseButton1,
+	leftclick = Enum.UserInputType.MouseButton1,
+	mouse2 = Enum.UserInputType.MouseButton2,
+	mousebutton2 = Enum.UserInputType.MouseButton2,
+	rmb = Enum.UserInputType.MouseButton2,
+	rightclick = Enum.UserInputType.MouseButton2,
+	mouse3 = Enum.UserInputType.MouseButton3,
+	mousebutton3 = Enum.UserInputType.MouseButton3,
+	mmb = Enum.UserInputType.MouseButton3,
+	middleclick = Enum.UserInputType.MouseButton3,
+}
+
+-- true while that key or mouse button is held down
+function LV.IsInputDown(item: any): boolean
+	if LV.MOUSE_NAMES[item] then
+		return UserInputService:IsMouseButtonPressed(item)
+	end
+	return UserInputService:IsKeyDown(item)
+end
+
+function LV.ParseKeyCode(raw: any): any
+	if typeof(raw) == "EnumItem" then
+		if raw.EnumType == Enum.KeyCode or LV.MOUSE_NAMES[raw] then
+			return raw
+		end
+		return nil
 	end
 	if type(raw) == "string" and raw ~= "" and raw ~= "None" then
+		local mouse = LV.MOUSE_ALIASES[string.lower((string.gsub(raw, "%s", "")))]
+		if mouse then
+			return mouse
+		end
 		local ok, found = pcall(function()
 			return (Enum.KeyCode :: any)[raw]
 		end)
@@ -3948,7 +3985,7 @@ end
 
 -- ==========================================
 -- KEY COMBOS (up to 3 keys, e.g. "E+RightShift+T")
--- A combo is a list of Enum.KeyCode. In strings the keys are joined with "+".
+-- A combo is a list of Enum.KeyCode (and mouse buttons: Enum.UserInputType.MouseButton1/2/3). In strings they are joined with "+".
 -- It fires when every key of the combo is held down and the last one has just been pressed (any order).
 -- If several combos match the same press, only the ones with the MOST keys fire (so "T" does not
 -- fire when "E+RightShift+T" is pressed).
@@ -3987,7 +4024,7 @@ function LV.ComboToString(list: { Enum.KeyCode }?, sep: string?): string
 	end
 	local names = {}
 	for i, k in ipairs(list) do
-		names[i] = k.Name
+		names[i] = LV.MOUSE_NAMES[k] or k.Name
 	end
 	return table.concat(names, sep or "+")
 end
@@ -4032,17 +4069,21 @@ end
 
 -- Fires the combos completed by this key press (only the biggest ones)
 function LV.DispatchCombo(input: InputObject)
-	if input.UserInputType ~= Enum.UserInputType.Keyboard then
+	local pressed: any
+	if input.UserInputType == Enum.UserInputType.Keyboard then
+		pressed = input.KeyCode
+	elseif LV.MOUSE_NAMES[input.UserInputType] then
+		pressed = input.UserInputType
+	else
 		return
 	end
-	local pressed = input.KeyCode
 	local best = 0
 	local matches = {}
 	for _, b in ipairs(ComboBindings) do
 		if table.find(b.keys, pressed) then
 			local allDown = true
 			for _, k in ipairs(b.keys) do
-				if k ~= pressed and not UserInputService:IsKeyDown(k) then
+				if k ~= pressed and not LV.IsInputDown(k) then
 					allDown = false
 					break
 				end
@@ -4095,10 +4136,22 @@ function LV.CaptureCombo(btn: TextButton, onFinish: (any) -> ())
 	end
 
 	conns[#conns + 1] = UserInputService.InputBegan:Connect(function(inp, gp)
-		if gp or inp.UserInputType ~= Enum.UserInputType.Keyboard or inp.KeyCode == Enum.KeyCode.Unknown then
+		local k: any
+		if inp.UserInputType == Enum.UserInputType.Keyboard then
+			if gp or inp.KeyCode == Enum.KeyCode.Unknown then
+				return
+			end
+			k = inp.KeyCode
+		elseif LV.MOUSE_NAMES[inp.UserInputType] then
+			-- left click only counts in the game world (over the UI it is how this very button is used);
+			-- right and middle click count anywhere
+			if gp and inp.UserInputType == Enum.UserInputType.MouseButton1 then
+				return
+			end
+			k = inp.UserInputType
+		else
 			return
 		end
-		local k = inp.KeyCode
 		if not table.find(held, k) then
 			held[#held + 1] = k
 		end
@@ -4114,16 +4167,21 @@ function LV.CaptureCombo(btn: TextButton, onFinish: (any) -> ())
 	end)
 
 	conns[#conns + 1] = UserInputService.InputEnded:Connect(function(inp)
-		if inp.UserInputType ~= Enum.UserInputType.Keyboard then
+		local item: any
+		if inp.UserInputType == Enum.UserInputType.Keyboard then
+			item = inp.KeyCode
+		elseif LV.MOUSE_NAMES[inp.UserInputType] then
+			item = inp.UserInputType
+		else
 			return
 		end
-		local idx = table.find(held, inp.KeyCode)
+		local idx = table.find(held, item)
 		if idx then
 			table.remove(held, idx)
 		end
 		-- also drops keys whose release event was lost (e.g. the window lost focus)
 		for i = #held, 1, -1 do
-			if not UserInputService:IsKeyDown(held[i]) then
+			if not LV.IsInputDown(held[i]) then
 				table.remove(held, i)
 			end
 		end
