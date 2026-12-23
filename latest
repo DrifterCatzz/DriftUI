@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.52
+-- ELGATO UI LIBRARY - V5.53
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -14,7 +14,7 @@ local Players = game:GetService("Players")
 
 local LocalPlayer = Players.LocalPlayer
 local ElGatoLib = {}
-ElGatoLib.BuildTag = "V5.52"
+ElGatoLib.BuildTag = "V5.53"
 ElGatoLib.Name = "ElGatoUI"
 ElGatoLib.LoadAnimation = true
 ElGatoLib.ExecuteAnimation = nil
@@ -2785,10 +2785,33 @@ end
 
 end
 
+-- Where the UI lives: CoreGui when this executor can REALLY put something inside it (reading CoreGui.Name is not
+-- enough: restricted / mobile executors read it but refuse the parenting), then gethui(), and PlayerGui as the last option.
 local function ResolveParentGui(): Instance
-return (pcall(function()
-return CoreGui.Name
-end) and CoreGui) or LocalPlayer:WaitForChild("PlayerGui")
+	local function CanParent(container: any): boolean
+		if typeof(container) ~= "Instance" then
+			return false
+		end
+		return (pcall(function()
+			local probe = Instance.new("Folder")
+			probe.Parent = container
+			local inside = probe.Parent == container
+			probe:Destroy()
+			if not inside then
+				error("parenting refused")
+			end
+		end))
+	end
+	if CanParent(CoreGui) then
+		return CoreGui
+	end
+	local okHui, hui = pcall(function()
+		return (gethui :: any)()
+	end)
+	if okHui and CanParent(hui) then
+		return hui
+	end
+	return LocalPlayer:WaitForChild("PlayerGui")
 end
 
 ElGatoLib.LoadAnimation = setmetatable({
@@ -4606,12 +4629,30 @@ function LV.CloseTopModal(): boolean
 	return false
 end
 
+-- Where the pointer is. With touch, GetMouseLocation is not the finger, so the last touch is used instead.
+LV.LastTouchPos = nil :: Vector2?
+function LV.PointerPos(): Vector2
+	if LV.LastTouchPos and UserInputService:GetLastInputType() == Enum.UserInputType.Touch then
+		return LV.LastTouchPos
+	end
+	return UserInputService:GetMouseLocation()
+end
+LV.TrackConn(UserInputService.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch then
+		local inset = Vector2.new(0, 0)
+		pcall(function()
+			inset = game:GetService("GuiService"):GetGuiInset()
+		end)
+		LV.LastTouchPos = Vector2.new(input.Position.X, input.Position.Y) + inset
+	end
+end))
+
 function LV.IsBlockedByOverlay(guiObj: GuiObject?): boolean
 	if not guiObj then
 		return false
 	end
-	-- another window on top of this one covers the cursor: this window's elements must not react
-	if LV.IsCoveredAt and LV.IsCoveredAt(UserInputService:GetMouseLocation()) then
+	-- another window on top of this one covers the pointer: this window's elements must not react
+	if LV.IsCoveredAt and LV.IsCoveredAt(LV.PointerPos()) then
 		return true
 	end
 	if PickerBackdrop and PickerBackdrop.Visible then
@@ -4838,7 +4879,14 @@ LV.ScreenGui:SetAttribute("ElGatoInstance", LV.InstanceId)
 LV.ScreenGui.DisplayOrder = LV.StartOrder -- newer windows render above older ones
 LV.ScreenGui.ResetOnSpawn = false
 LV.ScreenGui.IgnoreGuiInset = true
-LV.ScreenGui.Parent = ParentGui
+do
+	local okParent = pcall(function()
+		LV.ScreenGui.Parent = ParentGui
+	end)
+	if not okParent or LV.ScreenGui.Parent ~= ParentGui then
+		LV.ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+	end
+end
 
 -- Offset between the ScreenGui's (0,0) corner and the real viewport corner.
 -- If the ScreenGui is smaller than the viewport (top bar inset), GUI coordinates
@@ -5080,6 +5128,17 @@ NotifLayout.Parent = LV.NotifHolder
 -- ==========================================
 -- MAINFRAME + SHADOW BORDER + ANIMATIONS
 -- ==========================================
+-- Small screens (phones in landscape are ~360 px high): the window never gets bigger than the screen, and the
+-- minimum / maximum sizes give way too (the resize handle uses the same limits).
+do
+	local cam = workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize or Vector2.new(0, 0)
+	if vp.X > 0 and vp.Y > 0 then
+		local fitW, fitH = math.max(260, vp.X - 24), math.max(180, vp.Y - 24)
+		MinSizeVec = Vector2.new(math.min(MinSizeVec.X, fitW), math.min(MinSizeVec.Y, fitH))
+		MaxSizeVec = Vector2.new(math.min(MaxSizeVec.X, fitW), math.min(MaxSizeVec.Y, fitH))
+	end
+end
 LV.targetW = math.clamp(WindowSize.X.Offset, MinSizeVec.X, MaxSizeVec.X)
 local targetH = math.clamp(WindowSize.Y.Offset, MinSizeVec.Y, MaxSizeVec.Y)
 LV.finalSize = UDim2.new(WindowSize.X.Scale, LV.targetW, WindowSize.Y.Scale, targetH)
