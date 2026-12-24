@@ -1,7 +1,11 @@
 -- ===========================
--- DRIFT UI LIBRARY - V5.55
+-- DRIFT UI LIBRARY - V5.57
 -- ===========================
 
+-- AUTO EXECUTE: when the script runs while the game is still loading, the player, its PlayerGui and the camera may not
+-- exist yet, and everything built from them (like LocalPlayer, which is read just below) would come out broken, with
+-- empty tabs. So this waits for the game, the player and the camera (each with a time limit, it never hangs) and then
+-- one more second before anything is created.
 do
 	local waitPlayers = game:GetService("Players")
 	local waited = 0
@@ -34,7 +38,7 @@ local Players = game:GetService("Players")
 
 local LocalPlayer = Players.LocalPlayer
 local DriftLib = {}
-DriftLib.BuildTag = "V5.55"
+DriftLib.BuildTag = "V5.57"
 DriftLib.Name = "DriftUI"
 DriftLib.LoadAnimation = true
 DriftLib.ExecuteAnimation = nil
@@ -218,6 +222,7 @@ ThemeIconColor = "Color Iconos",
 ThemeMinBtn = "Botón Minimizar (-)",
 ThemeCloseBtn = "Botón Cerrar (X)",
 ThemeAccentLine = "Línea Tab / Acento",
+LoadingText = "Cargando",
 ColorpickerTitle = "Selector de Color",
 Apply = "Aplicar",
 SectionDefault = "Sección",
@@ -477,6 +482,7 @@ ThemeIconColor = "Icons Color",
 ThemeMinBtn = "Minimize Button (-)",
 ThemeCloseBtn = "Close Button (X)",
 ThemeAccentLine = "Tab Line / Accent",
+LoadingText = "Loading",
 ColorpickerTitle = "Colorpicker",
 Apply = "Apply",
 SectionDefault = "Section",
@@ -11200,6 +11206,84 @@ LV.BindTheme(function()
 end)
 
 -- ==========================================
+-- LOADING SCREEN: window first, then the tabs, and the elements of the tab appear
+-- after at least LoadingTime seconds (default 1). While that happens a "Loading..." text is shown;
+-- when everything is built, the text fades out and the elements enter with their animation.
+-- ==========================================
+do
+	local minTime = math.max(0, tonumber(Config.LoadingTime) or 1)
+	LV.LoadStart = os.clock()
+	LV.LoadingDone = false
+	local waiting: { () -> () } = {}
+
+	local label = Instance.new("TextLabel")
+	label.Name = "LoadingLabel"
+	label.AnchorPoint = Vector2.new(0.5, 0.5)
+	label.Position = UDim2.fromScale(0.5, 0.5)
+	label.Size = UDim2.fromOffset(220, 30)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamMedium
+	label.TextSize = 16
+	label.TextColor3 = ThemeState.MutedText
+	label.Text = Tr("LoadingText") .. "..."
+	label.ZIndex = 40
+	label.Parent = LV.PagesContainer
+	LV.BindTheme(function()
+		label.TextColor3 = ThemeState.MutedText
+	end)
+
+	local function Finish()
+		if LV.LoadingDone then
+			return
+		end
+		LV.LoadingDone = true
+		if label.Parent then
+			local tw = TweenService:Create(label, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				TextTransparency = 1,
+			})
+			tw.Completed:Connect(function()
+				label:Destroy()
+			end)
+			tw:Play()
+		end
+		-- the elements start to enter at the same time the text fades out
+		local list = waiting
+		waiting = {}
+		for _, fn in ipairs(list) do
+			task.spawn(fn)
+		end
+	end
+
+	-- animated dots
+	task.spawn(function()
+		local i = 0
+		while label.Parent and not LV.LoadingDone do
+			i = (i % 3) + 1
+			label.Text = Tr("LoadingText") .. string.rep(".", i)
+			task.wait(0.35)
+		end
+	end)
+
+	-- cb runs when the loading is over (after the minimum time)
+	function LV.EndLoading(cb: (() -> ())?)
+		if LV.LoadingDone then
+			if cb then
+				task.spawn(cb)
+			end
+			return
+		end
+		if cb then
+			table.insert(waiting, cb)
+		end
+		local left = minTime - (os.clock() - LV.LoadStart)
+		task.delay(math.max(0, left), Finish)
+	end
+
+	-- failsafe: it never stays loading forever (e.g. tab with no elements)
+	task.delay(minTime + 2, Finish)
+end
+
+-- ==========================================
 -- CLOSE CONFIRMATION MODAL
 -- ==========================================
 LV.cOverlay = Instance.new("Frame")
@@ -15998,6 +16082,9 @@ do
 						p = p.Parent
 					end
 
+					if not shown then
+						inner.Position = REST
+					end
 					if shown then
 						StopTween(inner)
 
@@ -16038,6 +16125,20 @@ do
 				end
 			end
 		end
+		-- Failsafe: nothing may stay parked off-screen if an animation was skipped or interrupted
+		task.delay(k * STEP + 1.2, function()
+			if not root.Parent or root:GetAttribute("DriftEntranceToken") ~= token then
+				return
+			end
+			for _, d in ipairs(root:GetDescendants()) do
+				if d:IsA("Frame") and d:GetAttribute("DriftSlot") then
+					local inner = d:FindFirstChildWhichIsA("GuiObject")
+					if inner and inner.Position.X.Offset < -300 and not runningTweens[inner] then
+						inner.Position = REST
+					end
+				end
+			end
+		end)
 	end
 
 	local function WrapChild(container: GuiObject, child: GuiObject)
@@ -16100,7 +16201,11 @@ do
 					end
 					if pageRoot:GetAttribute("DriftEntrancePending") then
 						if (pageRoot :: GuiObject).Visible then
-							PlayEntrance(pageRoot :: GuiObject)
+							LV.EndLoading(function()
+								if pageRoot.Parent and pageRoot:GetAttribute("DriftInitToken") == initTok then
+									PlayEntrance(pageRoot :: GuiObject)
+								end
+							end)
 						else
 							pageRoot:SetAttribute("DriftEntrancePending", nil)
 						end
