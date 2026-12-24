@@ -1,6 +1,26 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.53
+-- DRIFT UI LIBRARY - V5.55
 -- ===========================
+
+do
+	local waitPlayers = game:GetService("Players")
+	local waited = 0
+	while not game:IsLoaded() and waited < 30 do
+		waited += task.wait(0.1)
+	end
+	waited = 0
+	while not waitPlayers.LocalPlayer and waited < 30 do
+		waited += task.wait(0.1)
+	end
+	if waitPlayers.LocalPlayer then
+		waitPlayers.LocalPlayer:WaitForChild("PlayerGui", 30)
+	end
+	waited = 0
+	while not workspace.CurrentCamera and waited < 15 do
+		waited += task.wait(0.1)
+	end
+	task.wait(1)
+end
 
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -13,12 +33,12 @@ local CoreGui = game:GetService("CoreGui")
 local Players = game:GetService("Players")
 
 local LocalPlayer = Players.LocalPlayer
-local ElGatoLib = {}
-ElGatoLib.BuildTag = "V5.53"
-ElGatoLib.Name = "ElGatoUI"
-ElGatoLib.LoadAnimation = true
-ElGatoLib.ExecuteAnimation = nil
-ElGatoLib.Language = "auto" -- "es", "en" or "auto"
+local DriftLib = {}
+DriftLib.BuildTag = "V5.55"
+DriftLib.Name = "DriftUI"
+DriftLib.LoadAnimation = true
+DriftLib.ExecuteAnimation = nil
+DriftLib.Language = "auto" -- "es", "en" or "auto"
 
 local MainCornerRadius = 26
 local ContentCornerRadius = 20
@@ -550,7 +570,7 @@ KeybindNone = "None",
 }
 
 local function ResolveLanguageCode(langPref: any): string
-local pref = string.lower(tostring(langPref or ElGatoLib.Language or "auto"))
+local pref = string.lower(tostring(langPref or DriftLib.Language or "auto"))
 if pref == "es" or pref == "en" then
 return pref
 end
@@ -769,7 +789,7 @@ end
 -- Merges the remote module's packs (Footagesus/Icons Main-v2) with the library's own, same as WindUI:
 --  · the original Spritesheets map is kept (in those packs "Image" is a key of that map, not always an asset id)
 --  · anything added with AddIcons (Custom) is never overwritten
---  · the Icons/Spritesheets tables are completed in place, so ElGatoLib.Icons keeps pointing at the full lucide pack
+--  · the Icons/Spritesheets tables are completed in place, so DriftLib.Icons keeps pointing at the full lucide pack
 local function NormalizeWindUIIconsTable(rawMod: any)
 if type(rawMod) ~= "table" then
 return
@@ -1014,14 +1034,14 @@ return holder
 
 end
 
-ElGatoLib.Icons = IconSystem.Packs.lucide.Icons
-ElGatoLib.IconSystem = IconSystem
-ElGatoLib.AddIcons = IconSystem.AddIcons
-ElGatoLib.SetIconsType = IconSystem.SetIconsType
-ElGatoLib.Icon = function(iconName: any, packType: string?)
+DriftLib.Icons = IconSystem.Packs.lucide.Icons
+DriftLib.IconSystem = IconSystem
+DriftLib.AddIcons = IconSystem.AddIcons
+DriftLib.SetIconsType = IconSystem.SetIconsType
+DriftLib.Icon = function(iconName: any, packType: string?)
 return IconSystem.GetIcon(iconName, packType)
 end
-ElGatoLib.GetIcon = ElGatoLib.Icon
+DriftLib.GetIcon = DriftLib.Icon
 
 local function GetEnvTable(): { [any]: any }
 if getgenv then
@@ -1065,7 +1085,7 @@ return {
 end
 
 -- Multi-instance: running the script again no longer destroys the previous window (like WindUI).
--- Every window lives in its own ScreenGui. Use getgenv().ElGatoLib_Cleanup() to destroy all of them.
+-- Every window lives in its own ScreenGui. Use getgenv().DriftLib_Cleanup() to destroy all of them.
 local function CleanupPreviousInstance()
 end
 
@@ -1103,7 +1123,7 @@ end
 -- ==========================================
 do
 local iconUrl = "https://raw.githubusercontent.com/Footagesus/Icons/main/Main-v2.lua"
-local cacheDir = tostring(ElGatoLib.Name or "ElGatoUI") .. "/.cache"
+local cacheDir = tostring(DriftLib.Name or "DriftUI") .. "/.cache"
 local cacheFile = cacheDir .. "/lucide-main-v2.lua"
 
 local env = GetEnvTable()
@@ -1472,9 +1492,9 @@ function GradKit.ApplyToSwatch(inst: GuiObject, g: any, color: Color3, alpha: nu
 	end
 end
 
--- Public helper: ElGatoLib.ApplyGradient(guiObject, gradient) paints a GuiObject with the gradient a colorpicker returned
+-- Public helper: DriftLib.ApplyGradient(guiObject, gradient) paints a GuiObject with the gradient a colorpicker returned
 -- (4th argument of its Callback / :GetGradient()). With nil it removes the gradient. Returns true if one was applied.
-ElGatoLib.ApplyGradient = function(inst: any, gradient: any): boolean
+DriftLib.ApplyGradient = function(inst: any, gradient: any): boolean
 	if typeof(inst) ~= "Instance" or not inst:IsA("GuiObject") then
 		return false
 	end
@@ -1584,13 +1604,13 @@ local function asIconEntry(id: any): any
 	}
 end
 
-ElGatoLib.Assets = Assets
-ElGatoLib.FormatIcon = formatIcon
-ElGatoLib.AsIconEntry = asIconEntry
+DriftLib.Assets = Assets
+DriftLib.FormatIcon = formatIcon
+DriftLib.AsIconEntry = asIconEntry
 
--- ElGatoUI.RegisterImageIcons({ miLogo = 123456, otro = "rbxassetid://789" }, packName?)
+-- DriftUI.RegisterImageIcons({ miLogo = 123456, otro = "rbxassetid://789" }, packName?)
 -- After that they are used like any other icon ("miLogo").
-ElGatoLib.RegisterImageIcons = function(map: any, packName: string?)
+DriftLib.RegisterImageIcons = function(map: any, packName: string?)
 	if type(map) ~= "table" then
 		return
 	end
@@ -1601,11 +1621,11 @@ ElGatoLib.RegisterImageIcons = function(map: any, packName: string?)
 	IconSystem.AddIcons(packName or IconSystem.Type or "lucide", entries)
 end
 
--- ElGatoUI("rbxassetid://123") (or just ElGatoUI(123)) returns the image ready to use in an ImageLabel
+-- DriftUI("rbxassetid://123") (or just DriftUI(123)) returns the image ready to use in an ImageLabel
 do
-	local currentMeta = getmetatable(ElGatoLib)
+	local currentMeta = getmetatable(DriftLib)
 	if currentMeta == nil then
-		pcall(setmetatable, ElGatoLib, {
+		pcall(setmetatable, DriftLib, {
 			__call = function(_, id: any)
 				return formatIcon(id)
 			end,
@@ -1619,24 +1639,24 @@ do
 	end
 end
 
--- Global "ElGatoUI": lets you write ElGatoUI("rbxassetid://123") in any script without defining it yourself
--- (e.g. Window:FloatingButton({ Image = ElGatoUI("rbxassetid://123") })). If the library table could not be made
+-- Global "DriftUI": lets you write DriftUI("rbxassetid://123") in any script without defining it yourself
+-- (e.g. Window:FloatingButton({ Image = DriftUI("rbxassetid://123") })). If the library table could not be made
 -- callable, a plain function with the same behavior is used instead.
 do
 	local okCall = pcall(function()
-		return (ElGatoLib :: any)("rbxassetid://0")
+		return (DriftLib :: any)("rbxassetid://0")
 	end)
-	local globalValue: any = ElGatoLib
+	local globalValue: any = DriftLib
 	if not okCall then
 		globalValue = setmetatable({}, {
 			__call = function(_, id: any)
 				return formatIcon(id)
 			end,
-			__index = ElGatoLib,
+			__index = DriftLib,
 		})
 	end
 	pcall(function()
-		GetEnvTable().ElGatoUI = globalValue
+		GetEnvTable().DriftUI = globalValue
 	end)
 end
 
@@ -1649,18 +1669,18 @@ end
 --   GroupTabs.Tab1:CreateButton({ ... })
 -- It only returns a description; the tabs are really created by Group:CreateTabs, in the written order.
 local TabSpecCounter = 0
-function ElGatoLib.CreateTab(cfg: any): any
+function DriftLib.CreateTab(cfg: any): any
 	TabSpecCounter += 1
 	local config = typeof(cfg) == "table" and cfg or { Name = tostring(cfg or "Tab") }
-	return { __ElGatoTabSpec = true, Config = config, Order = TabSpecCounter }
+	return { __DriftTabSpec = true, Config = config, Order = TabSpecCounter }
 end
 pcall(function()
-	GetEnvTable().CreateTab = ElGatoLib.CreateTab
+	GetEnvTable().CreateTab = DriftLib.CreateTab
 end)
 
 local ImageKit: { [string]: any } = {}
 
--- Gets the numeric id out of what was typed: 123 / rbxassetid://123 / ElGatoUI("rbxassetid://123") / ...?id=123
+-- Gets the numeric id out of what was typed: 123 / rbxassetid://123 / DriftUI("rbxassetid://123") / ...?id=123
 function ImageKit.ParseId(text: any): string?
 	if type(text) == "number" then
 		if text > 0 then
@@ -1683,12 +1703,12 @@ function ImageKit.Normalize(raw: any): string?
 	return nil
 end
 
--- What the textbox shows: ElGatoUI("rbxassetid://ID")
+-- What the textbox shows: DriftUI("rbxassetid://ID")
 function ImageKit.DisplayText(assetStr: string?): string
 	if not assetStr or assetStr == "" then
 		return ""
 	end
-	return 'ElGatoUI("' .. assetStr .. '")'
+	return 'DriftUI("' .. assetStr .. '")'
 end
 
 -- Creates / updates / removes an ImageLabel child (named `name`) that shows an image or decal. Returns true if shown.
@@ -1760,13 +1780,13 @@ end
 -- ==========================================
 -- SCRIPT HUB INFO: name + thumbnail of a script card, taken from the script URL
 -- Hubs: Rscripts, ScriptBlox (also its raw host rawscripts.net), HaxHell and Roblox Scripts.
--- Used by Tab:CreateScriptCard. Exposed as ElGatoLib._ScriptMeta.
+-- Used by Tab:CreateScriptCard. Exposed as DriftLib._ScriptMeta.
 -- ==========================================
 do
 	local SM: { [string]: any } = {}
-	ElGatoLib._ScriptMeta = SM
+	DriftLib._ScriptMeta = SM
 
-	local THUMB_FOLDER = tostring(ElGatoLib.Name or "ElGatoUI") .. "/.cache/ScriptThumbs"
+	local THUMB_FOLDER = tostring(DriftLib.Name or "DriftUI") .. "/.cache/ScriptThumbs"
 	local MAX_DOWNLOADS = 3
 	local RETRY_AFTER = 60
 
@@ -2267,7 +2287,7 @@ do
 		if not CanUseWorkspace() or type(toAsset) ~= "function" then
 			return nil
 		end
-		EnsureFolder(tostring(ElGatoLib.Name or "ElGatoUI"))
+		EnsureFolder(tostring(DriftLib.Name or "DriftUI"))
 		EnsureFolder(THUMB_FOLDER)
 		local key = THUMB_FOLDER .. "/" .. tostring(Hash(url))
 		local path: string? = nil
@@ -2600,7 +2620,7 @@ end
 
 local function RunPreloadAnimation(parentGui: Instance, titleStr: any, baseColor: Color3, textColor: Color3, mutedColor: Color3, loadingText: string)
 local loaderFrame = Instance.new("CanvasGroup")
-loaderFrame.Name = "ElGatoPreloadScreen"
+loaderFrame.Name = "DriftPreloadScreen"
 loaderFrame.Size = UDim2.new(0, 290, 0, 178)
 loaderFrame.Position = UDim2.new(0.5, -145, 0.5, -89)
 loaderFrame.BackgroundColor3 = baseColor
@@ -2704,7 +2724,7 @@ local loaderTitle = Instance.new("TextLabel")
 loaderTitle.Size = UDim2.new(1, -28, 0, 24)
 loaderTitle.Position = UDim2.new(0, 14, 0, 76)
 loaderTitle.BackgroundTransparency = 1
-loaderTitle.Text = tostring(titleStr or "elgato.dev Hub")
+loaderTitle.Text = tostring(titleStr or "DriftUI Hub")
 loaderTitle.TextColor3 = textColor
 loaderTitle.Font = Enum.Font.GothamBold
 loaderTitle.TextSize = 15
@@ -2814,22 +2834,22 @@ local function ResolveParentGui(): Instance
 	return LocalPlayer:WaitForChild("PlayerGui")
 end
 
-ElGatoLib.LoadAnimation = setmetatable({
-ElGatoUI = function(customTitle: any)
+DriftLib.LoadAnimation = setmetatable({
+DriftUI = function(customTitle: any)
 CleanupPreviousInstance()
 local parentGui = ResolveParentGui()
 local animGui = Instance.new("ScreenGui")
-animGui.Name = "ElGatoLibraryUI"
+animGui.Name = "DriftLibraryUI"
 animGui.ResetOnSpawn = false
 animGui.IgnoreGuiInset = true
 animGui.Parent = parentGui
 
-	local langCode = ResolveLanguageCode(ElGatoLib.Language)
+	local langCode = ResolveLanguageCode(DriftLib.Language)
 	local dict = Translations[langCode] or Translations.en
 
 	RunPreloadAnimation(
 		animGui,
-		customTitle or ElGatoLib.Name or "elgato.dev Hub",
+		customTitle or DriftLib.Name or "DriftUI Hub",
 		Color3.fromRGB(36, 36, 40),
 		Color3.fromRGB(242, 242, 246),
 		Color3.fromRGB(178, 180, 188),
@@ -2844,7 +2864,7 @@ end,
 
 }, {
 __call = function(_, customTitle: any)
-ElGatoLib.LoadAnimation.ElGatoUI(customTitle)
+DriftLib.LoadAnimation.DriftUI(customTitle)
 end,
 })
 
@@ -3314,7 +3334,7 @@ end
 
 -- ==========================================
 -- KEY SYSTEM
--- ElGatoLib:CreateKeySystem({ ... }) shows a small translucent window that asks for a key and WAITS (yields) until
+-- DriftLib:CreateKeySystem({ ... }) shows a small translucent window that asks for a key and WAITS (yields) until
 -- the player enters a valid one (returns true) or presses Exit (returns false).
 -- It also works from CreateWindow({ KeySystem = { ... } }): the window is only built once the key is valid, and
 -- pressing Exit stops the script.
@@ -3330,15 +3350,15 @@ end
 --   Placeholder / ExitText / GetKeyText / SubmitText -- optional texts
 --   Callback = function(key) end, OnExit = function() end
 -- ==========================================
-function ElGatoLib:CreateKeySystem(KeyConfig: any): boolean
+function DriftLib:CreateKeySystem(KeyConfig: any): boolean
 	local cfg: { [string]: any } = typeof(KeyConfig) == "table" and KeyConfig or {}
-	local langCode = ResolveLanguageCode(cfg.Language or ElGatoLib.Language)
+	local langCode = ResolveLanguageCode(cfg.Language or DriftLib.Language)
 	local dict = Translations[langCode] or Translations.en
 	local function T(key: string): string
 		return dict[key] or Translations.en[key] or key
 	end
 
-	local titleText = tostring(cfg.Title or ElGatoLib.Name or "Key System")
+	local titleText = tostring(cfg.Title or DriftLib.Name or "Key System")
 	local noteText = tostring(cfg.Note or cfg.Description or T("KeyNote"))
 	local placeholderText = tostring(cfg.Placeholder or T("KeyEnter"))
 	local exitText = tostring(cfg.ExitText or T("KeyExit"))
@@ -3373,7 +3393,7 @@ function ElGatoLib:CreateKeySystem(KeyConfig: any): boolean
 	AddKeys(cfg.Key)
 	AddKeys(cfg.Keys)
 	if type(cfg.Validate) ~= "function" and #keyList == 0 and not (type(cfg.KeyURL) == "string" and cfg.KeyURL ~= "") then
-		warn("[ElGatoUI] Key system: set Key, Keys, KeyURL or Validate, otherwise no key will ever be valid")
+		warn("[DriftUI] Key system: set Key, Keys, KeyURL or Validate, otherwise no key will ever be valid")
 	end
 
 	local function Trim(s: string): string
@@ -3435,7 +3455,7 @@ function ElGatoLib:CreateKeySystem(KeyConfig: any): boolean
 	if saveName == "" then
 		saveName = "key"
 	end
-	local keyFolder = tostring(ElGatoLib.Name or "ElGatoUI") .. "/Keys"
+	local keyFolder = tostring(DriftLib.Name or "DriftUI") .. "/Keys"
 	local keyFile = keyFolder .. "/" .. saveName .. ".json"
 	if cfg.SaveKey == true and CanUseWorkspace() then
 		local saved = LoadJsonFile(keyFile)
@@ -3449,7 +3469,7 @@ function ElGatoLib:CreateKeySystem(KeyConfig: any): boolean
 
 	-- ---------------------------------------------------------------- UI
 	local gui = Instance.new("ScreenGui")
-	gui.Name = "ElGatoKeySystem"
+	gui.Name = "DriftKeySystem"
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = true
 	gui.DisplayOrder = 2000000
@@ -3792,7 +3812,7 @@ function ElGatoLib:CreateKeySystem(KeyConfig: any): boolean
 			if ok then
 				SetStatus(T("KeyAccepted"), GREEN)
 				if cfg.SaveKey == true and CanUseWorkspace() then
-					EnsureFolder(tostring(ElGatoLib.Name or "ElGatoUI"))
+					EnsureFolder(tostring(DriftLib.Name or "DriftUI"))
 					EnsureFolder(keyFolder)
 					SaveJsonFile(keyFolder, keyFile, { Key = Trim(rawKey) })
 				end
@@ -3889,7 +3909,7 @@ function ElGatoLib:CreateKeySystem(KeyConfig: any): boolean
 end
 
 -- Used by CreateWindow({ KeySystem = {...} }): waits for a valid key, and stops the script when the window is closed
-function ElGatoLib._RunKeySystem(windowConfig: any)
+function DriftLib._RunKeySystem(windowConfig: any)
 	local ks = windowConfig.KeySystem
 	if typeof(ks) ~= "table" or ks.Enabled == false then
 		return
@@ -3901,12 +3921,12 @@ function ElGatoLib._RunKeySystem(windowConfig: any)
 	merged.Title = merged.Title or windowConfig.Title
 	merged.Icon = merged.Icon or windowConfig.Icon
 	merged.Language = merged.Language or windowConfig.Language
-	if not ElGatoLib:CreateKeySystem(merged) then
-		error("[ElGatoUI] The key system was closed without a valid key", 0)
+	if not DriftLib:CreateKeySystem(merged) then
+		error("[DriftUI] The key system was closed without a valid key", 0)
 	end
 end
 
-function ElGatoLib:CreateWindow(Config: any)
+function DriftLib:CreateWindow(Config: any)
 local LV: { [string]: any } = {} -- holds long-lived locals (Luau limits a function to 200 locals)
 CleanupPreviousInstance()
 
@@ -3919,7 +3939,7 @@ end
 Config = typeof(Config) == "table" and Config or {}
 
 -- Key system: the window is only built once a valid key was entered (this waits for it)
-ElGatoLib._RunKeySystem(Config)
+DriftLib._RunKeySystem(Config)
 
 local LangCode = ResolveLanguageCode(Config.Language)
 local Dict = Translations[LangCode] or Translations.en
@@ -3932,15 +3952,46 @@ local function Tr(key: string, ...: any): string
 end
 
 LV.ExecutorInfo = DetectExecutor()
-LV.LibraryFolderName = tostring(ElGatoLib.Name or "ElGatoUI")
-local rawFolder = tostring(Config.Folder or "ElGatoHub")
+LV.LibraryFolderName = tostring(DriftLib.Name or "DriftUI")
+local rawFolder = tostring(Config.Folder or "DriftHub")
 LV.ConfigFolderPath = tostring(string.gsub(string.gsub(rawFolder, "\\", "/"), "^/+(.-)/+$", "%1"))
 if LV.ConfigFolderPath == "" then
-	LV.ConfigFolderPath = "ElGatoHub"
+	LV.ConfigFolderPath = "DriftHub"
+end
+
+-- The library used to be called ElGatoUI: its data lived in "ElGatoUI/ElGatoHub/...". The first time, that folder is
+-- copied to "DriftUI/DriftHub/..." so saved configs, themes and keys are not lost (the old folder is left untouched).
+if LV.LibraryFolderName == "DriftUI" then
+	pcall(function()
+		local env = GetEnvTable()
+		local isfolder, listfiles, readfile, writefile, makefolder =
+			env.isfolder, env.listfiles, env.readfile, env.writefile, env.makefolder
+		if type(isfolder) ~= "function" or type(listfiles) ~= "function" or type(readfile) ~= "function"
+			or type(writefile) ~= "function" or type(makefolder) ~= "function" then
+			return
+		end
+		if not isfolder("ElGatoUI") or isfolder("DriftUI") then
+			return
+		end
+		local function Copy(fromPath: string, toPath: string)
+			makefolder(toPath)
+			for _, entry in ipairs(listfiles(fromPath)) do
+				local name = string.match(string.gsub(entry, "\\", "/"), "([^/]+)/?$")
+				if name then
+					if isfolder(entry) then
+						Copy(entry, toPath .. "/" .. (name == "ElGatoHub" and "DriftHub" or name))
+					else
+						writefile(toPath .. "/" .. name, readfile(entry))
+					end
+				end
+			end
+		end
+		Copy("ElGatoUI", "DriftUI")
+	end)
 end
 LV.DefaultConfigName = Config.ConfigFile and tostring(string.gsub(tostring(Config.ConfigFile), "%.json$", "")) or "default"
 
-LV.TitleText = tostring(Config.Title or "elgato.dev Hub")
+LV.TitleText = tostring(Config.Title or "DriftUI Hub")
 LV.PartnerText = tostring(Config.Partner or "")
 LV.RawWindowIcon = Config.Icon or ""
 LV.ThemeName = Config.Theme == "Light" and "Light" or "Dark"
@@ -4240,7 +4291,7 @@ LV.verticalOffsetPx = tonumber(Config.VerticalOffset) or 36
 
 local env = GetEnvTable()
 LV.globalExecAnim = (Config.ExecuteAnimation ~= nil and Config.ExecuteAnimation)
-	or (ElGatoLib.ExecuteAnimation ~= nil and ElGatoLib.ExecuteAnimation)
+	or (DriftLib.ExecuteAnimation ~= nil and DriftLib.ExecuteAnimation)
 	or (env.ExecuteAnimation ~= nil and env.ExecuteAnimation)
 	or (_G.ExecuteAnimation ~= nil and _G.ExecuteAnimation)
 
@@ -4308,7 +4359,7 @@ function LV.GetConfigEntryPaths(customName: any): (string, string, string)
 end
 
 function LV.GetThemeFilePath(customName: any): (string, string)
-	local cleanName = LV.SanitizeFileName(customName, "elgato theme")
+	local cleanName = LV.SanitizeFileName(customName, "drift theme")
 	return cleanName, LV.GetThemesRootPath() .. "/" .. cleanName .. ".json"
 end
 
@@ -4438,8 +4489,8 @@ function LV.ListSavedThemes(): { string }
 				local clean = string.match(pathStr, "([^/\\]+)$") or pathStr
 				if string.sub(clean, -5) == ".json" and clean ~= "_default_theme.json" and clean ~= "_migrated.json" then
 					local tName = string.sub(clean, 1, -6)
-					-- the base theme is never an option, even if an old "elgato theme.json" is left on disk
-					if tName ~= "" and string.lower(tName) ~= "elgato theme" and not seen[tName] then
+					-- the base theme is never an option, even if an old "drift theme.json" is left on disk
+					if tName ~= "" and string.lower(tName) ~= "drift theme" and string.lower(tName) ~= "elgato theme" and not seen[tName] then
 						seen[tName] = true
 						names[#names + 1] = tName
 					end
@@ -4868,14 +4919,14 @@ local ParentGui: Instance = ResolveParentGui()
 LV.ScreenGui = Instance.new("ScreenGui")
 do
 	local envI = GetEnvTable()
-	envI.ElGatoLib_Counter = (tonumber(envI.ElGatoLib_Counter) or 0) + 1
-	LV.InstanceId = envI.ElGatoLib_Counter
+	envI.DriftLib_Counter = (tonumber(envI.DriftLib_Counter) or 0) + 1
+	LV.InstanceId = envI.DriftLib_Counter
 	-- always strictly above every existing window (no ties, so only ONE window can win a press)
-	envI.ElGatoLib_TopOrder = math.max(tonumber(envI.ElGatoLib_TopOrder) or 0, 99) + 1
-	LV.StartOrder = envI.ElGatoLib_TopOrder
+	envI.DriftLib_TopOrder = math.max(tonumber(envI.DriftLib_TopOrder) or 0, 99) + 1
+	LV.StartOrder = envI.DriftLib_TopOrder
 end
-LV.ScreenGui.Name = "ElGatoLibraryUI"
-LV.ScreenGui:SetAttribute("ElGatoInstance", LV.InstanceId)
+LV.ScreenGui.Name = "DriftLibraryUI"
+LV.ScreenGui:SetAttribute("DriftInstance", LV.InstanceId)
 LV.ScreenGui.DisplayOrder = LV.StartOrder -- newer windows render above older ones
 LV.ScreenGui.ResetOnSpawn = false
 LV.ScreenGui.IgnoreGuiInset = true
@@ -5082,7 +5133,7 @@ function LV.DestroyInstanceCleanly()
 			LV.ScreenGui:Destroy()
 		end)
 	end
-	local list = GetEnvTable().ElGatoLib_Instances
+	local list = GetEnvTable().DriftLib_Instances
 	if type(list) == "table" then
 		local idx = table.find(list, LV.DestroyInstanceCleanly)
 		if idx then
@@ -5093,13 +5144,13 @@ end
 
 do
 	local envR = GetEnvTable()
-	if type(envR.ElGatoLib_Instances) ~= "table" then
-		envR.ElGatoLib_Instances = {}
+	if type(envR.DriftLib_Instances) ~= "table" then
+		envR.DriftLib_Instances = {}
 	end
-	table.insert(envR.ElGatoLib_Instances, LV.DestroyInstanceCleanly)
-	-- Destroys EVERY open ElGato window (not just the last one).
-	envR.ElGatoLib_Cleanup = function()
-		for _, fn in ipairs(table.clone(envR.ElGatoLib_Instances)) do
+	table.insert(envR.DriftLib_Instances, LV.DestroyInstanceCleanly)
+	-- Destroys EVERY open Drift window (not just the last one).
+	envR.DriftLib_Cleanup = function()
+		for _, fn in ipairs(table.clone(envR.DriftLib_Instances)) do
 			pcall(fn)
 		end
 	end
@@ -5417,7 +5468,7 @@ LV.BlurInFocusRadius = 50
 if true then
 	pcall(function()
 		local glassFolder = Instance.new("Folder")
-		glassFolder.Name = "ElGatoUIBlurGlass"
+		glassFolder.Name = "DriftUIBlurGlass"
 
 		local glassParts: { Part } = {}
 		for i = 1, 3 do
@@ -5438,7 +5489,7 @@ if true then
 		end
 
 		local dof = Instance.new("DepthOfFieldEffect")
-		dof.Name = "ElGatoUIBlurDoF"
+		dof.Name = "DriftUIBlurDoF"
 		dof.FarIntensity = 0
 		dof.FocusDistance = LV.BlurInFocusRadius + LV.BlurNearLimit
 		dof.InFocusRadius = LV.BlurInFocusRadius
@@ -5912,7 +5963,7 @@ LV.Orb = (function()
 
 	local function MakeOrb()
 		-- below the FloatingButton (ZIndex 900), so the orb goes "into" it
-		orbLayer = Layer("ElGatoOrbLayer", 850)
+		orbLayer = Layer("DriftOrbLayer", 850)
 		local o = Instance.new("Frame")
 		o.Name = "Orb"
 		o.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -5979,7 +6030,7 @@ LV.Orb = (function()
 
 	-- 3 sparks that bounce back from the impact (outDir = the way they leave: opposite to where the orb came from)
 	local function SpawnSparks(center: Vector2, outDir: Vector2)
-		local layer = Layer("ElGatoSparkLayer", 950)
+		local layer = Layer("DriftSparkLayer", 950)
 		local base = math.atan2(outDir.Y, outDir.X)
 		local offsets = { -0.85, 0, 0.85 }
 		local travel = { 34, 42, 34 }
@@ -7001,7 +7052,7 @@ do
 		imageBox.BorderSizePixel = 0
 		imageBox.ClearTextOnFocus = false
 		imageBox.Text = ""
-		imageBox.PlaceholderText = 'ElGatoUI("rbxassetid://...")'
+		imageBox.PlaceholderText = 'DriftUI("rbxassetid://...")'
 		imageBox.PlaceholderColor3 = MUTED
 		imageBox.TextColor3 = TXT
 		imageBox.Font = Enum.Font.GothamMedium
@@ -7017,7 +7068,7 @@ do
 		boxPad.Parent = imageBox
 		local boxStroke = AddBorder(imageBox, FIELD_STROKE, 1, 0.3)
 
-		-- Typing just the id (or rbxassetid://id) turns the text into ElGatoUI("rbxassetid://ID")
+		-- Typing just the id (or rbxassetid://id) turns the text into DriftUI("rbxassetid://ID")
 		imageBox.FocusLost:Connect(function()
 			local shown, valid = api.SetImageText(imageBox.Text)
 			imageBox.Text = shown
@@ -8183,7 +8234,7 @@ do
 			PushLiveImage() -- off removes the image from the window right now, on shows it again
 		end
 
-		-- text typed in the box -> (text to show, valid). Only the id is needed: it becomes ElGatoUI("rbxassetid://ID")
+		-- text typed in the box -> (text to show, valid). Only the id is needed: it becomes DriftUI("rbxassetid://ID")
 		local function SetImageText(text: string): (string, boolean)
 			local trimmed = string.gsub(tostring(text or ""), "^%s*(.-)%s*$", "%1")
 			local newId: string? = nil
@@ -9024,7 +9075,7 @@ function LV.DeactivateAll()
 			task.spawn(function()
 				local ok, err = pcall(ctrl.Deactivate)
 				if not ok then
-					warn("[ElGatoUI] Could not turn off '" .. tostring(ctrl.Name or ctrl.Key) .. "': " .. tostring(err))
+					warn("[DriftUI] Could not turn off '" .. tostring(ctrl.Name or ctrl.Key) .. "': " .. tostring(err))
 				end
 			end)
 		end
@@ -10840,26 +10891,26 @@ local softSpeed = 8.5
 -- hidden behind another one never starts dragging.
 function LV.BringToFront()
 	local envB = GetEnvTable()
-	local top = tonumber(envB.ElGatoLib_TopOrder) or 0
+	local top = tonumber(envB.DriftLib_TopOrder) or 0
 	if LV.ScreenGui.DisplayOrder >= top and top > 0 then
 		return
 	end
-	envB.ElGatoLib_TopOrder = top + 1
-	LV.ScreenGui.DisplayOrder = envB.ElGatoLib_TopOrder
+	envB.DriftLib_TopOrder = top + 1
+	LV.ScreenGui.DisplayOrder = envB.DriftLib_TopOrder
 end
 
 -- Geometric check (no dependency on event order): a press is ignored by this window when ANOTHER
 -- window with a higher DisplayOrder is visible and covers that screen point.
 do
 	local envW = GetEnvTable()
-	if type(envW.ElGatoLib_Windows) ~= "table" then
-		envW.ElGatoLib_Windows = {}
+	if type(envW.DriftLib_Windows) ~= "table" then
+		envW.DriftLib_Windows = {}
 	end
-	table.insert(envW.ElGatoLib_Windows, { gui = LV.ScreenGui, frame = LV.MainFrame })
+	table.insert(envW.DriftLib_Windows, { gui = LV.ScreenGui, frame = LV.MainFrame })
 end
 
 function LV.IsCoveredAt(pos: Vector2): boolean
-	local list = GetEnvTable().ElGatoLib_Windows
+	local list = GetEnvTable().DriftLib_Windows
 	if type(list) ~= "table" then
 		return false
 	end
@@ -11332,7 +11383,7 @@ do
 end
 
 LV.pOverlay = Instance.new("Frame")
-LV.pOverlay.Name = "ElGatoPopupOverlay"
+LV.pOverlay.Name = "DriftPopupOverlay"
 LV.pOverlay.Size = UDim2.new(1, 0, 1, 0)
 LV.pOverlay.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
 LV.pOverlay.BackgroundTransparency = 1
@@ -11347,7 +11398,7 @@ PopupOverlayCorner.CornerRadius = UDim.new(0, MainCornerRadius)
 PopupOverlayCorner.Parent = LV.pOverlay
 
 LV.PopupCard = Instance.new("CanvasGroup")
-LV.PopupCard.Name = "ElGatoPopupCard"
+LV.PopupCard.Name = "DriftPopupCard"
 LV.PopupCard.Size = UDim2.new(0, 390, 0, 196)
 LV.PopupCard.Position = UDim2.new(0.5, -195, 0.5, -88)
 LV.PopupCard.BackgroundColor3 = ThemeState.PopupBg
@@ -11578,7 +11629,7 @@ end)
 
 -- ==========================================
 -- SCRIPT PREVIEW: window that opens when a script card is clicked. It shows the real Lua that Execute runs
--- (the same code the card resolves from its link: see ElGatoLib._ScriptMeta.GetSource), with its line count and a Copy button.
+-- (the same code the card resolves from its link: see DriftLib._ScriptMeta.GetSource), with its line count and a Copy button.
 -- LV.OpenScriptPreview({ Title, Game, GameIcon, GetCode = function() return code, err end, Run, GetState, Listen })
 -- ==========================================
 function LV.BuildScriptPreview()
@@ -11591,7 +11642,7 @@ function LV.BuildScriptPreview()
 	local unlisten = nil
 
 	local Backdrop = Instance.new("TextButton")
-	Backdrop.Name = "ElGatoScriptPreview"
+	Backdrop.Name = "DriftScriptPreview"
 	Backdrop.Size = UDim2.new(1, 0, 1, 0)
 	Backdrop.BackgroundColor3 = Color3.fromRGB(8, 8, 12)
 	Backdrop.BackgroundTransparency = 1
@@ -12267,7 +12318,7 @@ do
 	end
 
 	local Bar = Instance.new("TextButton")
-	Bar.Name = "ElGatoMobileOpenBar"
+	Bar.Name = "DriftMobileOpenBar"
 	Bar.AnchorPoint = Vector2.new(0.5, 0)
 	Bar.Size = UDim2.fromOffset(BAR_W, BAR_H)
 	Bar.Position = UDim2.new(0.5, 0, 0, -(BAR_H + 14))
@@ -13082,7 +13133,7 @@ end
 -- ==========================================
 -- FLOATING BUTTON (hide / show the window; recommended for mobile, also works on PC)
 -- Window:FloatingButton({
---     Image = ElGatoUI("rbxassetid://ID"),
+--     Image = DriftUI("rbxassetid://ID"),
 --     Size = 52, Position = UDim2, Visible = true,
 --     Shape = "Square",          -- "Square" or "Circle"
 --     CornerIntensity = 0.6,     -- 0 (sharp) to 1 (fully round). ONLY used by the square; the circle ignores it
@@ -13124,7 +13175,7 @@ function WindowFunctions:FloatingButton(FbConfig: any)
 	end
 
 	local Btn = Instance.new("TextButton")
-	Btn.Name = "ElGatoFloatingButton"
+	Btn.Name = "DriftFloatingButton"
 	Btn.AnchorPoint = Vector2.new(0, 0)
 	Btn.Size = UDim2.fromOffset(SIZE, SIZE)
 	Btn.BackgroundTransparency = 1 -- no button box: only the image is shown
@@ -13208,7 +13259,7 @@ function WindowFunctions:FloatingButton(FbConfig: any)
 	local function SetImage(raw: any)
 		local direct = ImageKit.Normalize(raw)
 		if not direct and type(raw) == "string" and (raw:find("^rbxasset") or raw:find("^rbxthumb") or raw:find("^https?://")) then
-			direct = raw -- already a full image URL (e.g. what ElGatoUI(...) returns)
+			direct = raw -- already a full image URL (e.g. what DriftUI(...) returns)
 		end
 		if direct then
 			Img.ImageColor3 = Color3.new(1, 1, 1)
@@ -13644,11 +13695,11 @@ do
 			end
 			local okSys = pcall(function()
 				local folder = Instance.new("Folder")
-				folder.Name = "ElGatoUINotifBlurGlass"
+				folder.Name = "DriftUINotifBlurGlass"
 				glassFolder = folder
 
 				local effect = Instance.new("DepthOfFieldEffect")
-				effect.Name = "ElGatoUINotifBlurDoF"
+				effect.Name = "DriftUINotifBlurDoF"
 				effect.FarIntensity = 0
 				effect.FocusDistance = LV.BlurInFocusRadius + LV.BlurNearLimit
 				effect.InFocusRadius = LV.BlurInFocusRadius
@@ -14884,10 +14935,10 @@ LV.ConfigLua = (function()
 		local cleanName = string.gsub(name, "%c", " ")
 		local cleanFolder = string.gsub(folder, "%c", " ")
 		local out = {
-			"-- ElGatoUI config: " .. cleanName .. "\n",
+			"-- DriftUI config: " .. cleanName .. "\n",
 			'-- Paste it in Import config. It only works in a script that uses the folder "' .. cleanFolder .. '".\n',
 			"return {\n",
-			'\tFormat = "ElGatoConfig",\n',
+			'\tFormat = "DriftConfig",\n',
 			"\tVersion = 1,\n",
 			"\tFolder = " .. Quote(folder) .. ",\n",
 			"\tName = " .. Quote(name) .. ",\n",
@@ -15575,7 +15626,7 @@ function LV.BuildConfigShare(cfgSub: any)
 						return false, Tr("ImportEmpty")
 					end
 					local okParse, cfg = LV.ConfigLua.Parse(text)
-					if not okParse or type(cfg) ~= "table" or cfg.Format ~= "ElGatoConfig" or type(cfg.Data) ~= "table" then
+					if not okParse or type(cfg) ~= "table" or (cfg.Format ~= "DriftConfig" and cfg.Format ~= "ElGatoConfig") or type(cfg.Data) ~= "table" then
 						return false, Tr("ImportBadCode")
 					end
 					-- only a script that uses the same folder can use it
@@ -15736,7 +15787,7 @@ function LV.GetThemePresets(): { { Key: string, Data: any } }
 	return presets
 end
 
-LV.currentDefaultThemeName = "elgato theme"
+LV.currentDefaultThemeName = "drift theme"
 LV.currentDefaultPresetKey = nil :: string? -- key of the preset that is the default theme (only one default at a time)
 -- AUTOLOAD: every time the script runs, the theme marked as default (Themes tab > "Set as default theme", for a saved
 -- theme or a preset theme) is applied automatically. If no theme is marked as default, nothing is loaded.
@@ -15753,8 +15804,13 @@ do
 			end
 		end
 	elseif type(defaultMeta) == "table" and type(defaultMeta.DefaultTheme) == "string" and defaultMeta.DefaultTheme ~= "" then
-		LV.currentDefaultThemeName = LV.SanitizeFileName(defaultMeta.DefaultTheme, "elgato theme")
-		if LV.currentDefaultThemeName ~= "elgato theme" then
+		-- a default theme saved by the old version used the name "elgato theme" for the base theme
+		local savedDefault = tostring(defaultMeta.DefaultTheme or "")
+		if string.lower(savedDefault) == "elgato theme" then
+			savedDefault = "drift theme"
+		end
+		LV.currentDefaultThemeName = LV.SanitizeFileName(savedDefault, "drift theme")
+		if LV.currentDefaultThemeName ~= "drift theme" then
 			local _, tFile = LV.GetThemeFilePath(LV.currentDefaultThemeName)
 			local tData = LoadJsonFile(tFile)
 			if type(tData) == "table" then
@@ -15766,10 +15822,10 @@ end
 
 -- Is there a default theme right now? (a saved theme or a preset)
 function LV.HasDefaultTheme(): boolean
-	return LV.currentDefaultThemeName ~= "elgato theme" or LV.currentDefaultPresetKey ~= nil
+	return LV.currentDefaultThemeName ~= "drift theme" or LV.currentDefaultPresetKey ~= nil
 end
 
--- Is this exactly the current default? (customName = "elgato theme" and presetKey = nil means "no default theme")
+-- Is this exactly the current default? (customName = "drift theme" and presetKey = nil means "no default theme")
 function LV.IsCurrentDefault(customName: string, presetKey: string?): boolean
 	return LV.currentDefaultThemeName == customName and LV.currentDefaultPresetKey == presetKey
 end
@@ -15804,8 +15860,8 @@ end
 -- Saved themes dropdown: the default theme is shown as "name (default)"
 -- (SanitizeFileName removes that suffix when the option is chosen)
 function WindowFunctions._FormatThemeOption(name: any): string
-	local clean = LV.SanitizeFileName(name, "elgato theme")
-	if clean ~= "elgato theme" and clean == LV.currentDefaultThemeName then
+	local clean = LV.SanitizeFileName(name, "drift theme")
+	if clean ~= "drift theme" and clean == LV.currentDefaultThemeName then
 		return clean .. " (default)"
 	end
 	return clean
@@ -15921,14 +15977,14 @@ do
 		if not root or not root.Parent then
 			return
 		end
-		local token = (root:GetAttribute("ElGatoEntranceToken") or 0) + 1
-		root:SetAttribute("ElGatoEntranceToken", token)
-		root:SetAttribute("ElGatoEntrancePending", nil)
+		local token = (root:GetAttribute("DriftEntranceToken") or 0) + 1
+		root:SetAttribute("DriftEntranceToken", token)
+		root:SetAttribute("DriftEntrancePending", nil)
 
 		local rootX = root.AbsolutePosition.X
 		local k = 0
 		for _, d in ipairs(root:GetDescendants()) do
-			if d:IsA("Frame") and d:GetAttribute("ElGatoSlot") then
+			if d:IsA("Frame") and d:GetAttribute("DriftSlot") then
 				local inner = d:FindFirstChildWhichIsA("GuiObject")
 				if inner then
 					-- 1) is it visible? (neither the slot nor its containers up to root are hidden)
@@ -15972,7 +16028,7 @@ do
 								Reveal(inner)
 							else
 								task.delay(delayT, function()
-									if root:GetAttribute("ElGatoEntranceToken") == token and inner.Parent then
+									if root:GetAttribute("DriftEntranceToken") == token and inner.Parent then
 										Reveal(inner)
 									end
 								end)
@@ -15985,7 +16041,7 @@ do
 	end
 
 	local function WrapChild(container: GuiObject, child: GuiObject)
-		if child.Parent ~= container or child:GetAttribute("ElGatoSlot") then
+		if child.Parent ~= container or child:GetAttribute("DriftSlot") then
 			return
 		end
 
@@ -15999,7 +16055,7 @@ do
 		slot.LayoutOrder = child.LayoutOrder
 		slot.ZIndex = child.ZIndex
 		slot.Visible = child.Visible
-		slot:SetAttribute("ElGatoSlot", true)
+		slot:SetAttribute("DriftSlot", true)
 		slot.Parent = container
 
 		child.Position = REST
@@ -16031,22 +16087,22 @@ do
 		-- as soon as the tab finishes building (0.18 s with no new elements), so no flicker is seen.
 		do
 			local pageRoot: Instance? = container
-			while pageRoot and not pageRoot:GetAttribute("ElGatoEntrancePending") do
+			while pageRoot and not pageRoot:GetAttribute("DriftEntrancePending") do
 				pageRoot = pageRoot.Parent
 			end
 			if pageRoot then
 				child.Position = UDim2.new(0, -1200, 0, 0)
-				local initTok = (pageRoot:GetAttribute("ElGatoInitToken") or 0) + 1
-				pageRoot:SetAttribute("ElGatoInitToken", initTok)
+				local initTok = (pageRoot:GetAttribute("DriftInitToken") or 0) + 1
+				pageRoot:SetAttribute("DriftInitToken", initTok)
 				task.delay(0.18, function()
-					if pageRoot:GetAttribute("ElGatoInitToken") ~= initTok then
+					if pageRoot:GetAttribute("DriftInitToken") ~= initTok then
 						return
 					end
-					if pageRoot:GetAttribute("ElGatoEntrancePending") then
+					if pageRoot:GetAttribute("DriftEntrancePending") then
 						if (pageRoot :: GuiObject).Visible then
 							PlayEntrance(pageRoot :: GuiObject)
 						else
-							pageRoot:SetAttribute("ElGatoEntrancePending", nil)
+							pageRoot:SetAttribute("DriftEntrancePending", nil)
 						end
 					end
 				end)
@@ -16056,7 +16112,7 @@ do
 
 	local function Observe(container: GuiObject)
 		LV.TrackConn(container.ChildAdded:Connect(function(child)
-			if child:IsA("GuiObject") and not child:GetAttribute("ElGatoSlot") then
+			if child:IsA("GuiObject") and not child:GetAttribute("DriftSlot") then
 				task.defer(WrapChild, container, child)
 			end
 		end))
@@ -16076,7 +16132,7 @@ do
 
 	local function ForEachSlotInner(root: Instance, fn: (Frame, GuiObject) -> ())
 		for _, d in ipairs(root:GetDescendants()) do
-			if d:IsA("Frame") and d:GetAttribute("ElGatoSlot") then
+			if d:IsA("Frame") and d:GetAttribute("DriftSlot") then
 				local inner = d:FindFirstChildWhichIsA("GuiObject")
 				if inner then
 					fn(d, inner)
@@ -16203,8 +16259,8 @@ do
 			return
 		end
 		-- if it was still entering, that entrance is stopped
-		root:SetAttribute("ElGatoEntranceToken", (root:GetAttribute("ElGatoEntranceToken") or 0) + 1)
-		root:SetAttribute("ElGatoEntrancePending", nil)
+		root:SetAttribute("DriftEntranceToken", (root:GetAttribute("DriftEntranceToken") or 0) + 1)
+		root:SetAttribute("DriftEntrancePending", nil)
 
 		-- it was already fading out (quick clicks): continues from where it was
 		local st = fadeStates[root]
@@ -16363,7 +16419,7 @@ LV.Tooltip = (function()
 			return
 		end
 		local f = Instance.new("CanvasGroup")
-		f.Name = "ElGatoTooltip"
+		f.Name = "DriftTooltip"
 		f.AutomaticSize = Enum.AutomaticSize.XY
 		f.Size = UDim2.new(0, 0, 0, 0)
 		f.BackgroundColor3 = ThemeState.CardBg
@@ -16662,7 +16718,7 @@ LV.Overlays = (function()
 	end
 
 	local wmEnabled, wmCfg = ReadOption(Config.Watermark, {
-		Text = Config.Title or "ElGatoUI",
+		Text = Config.Title or "DriftUI",
 		Position = "TopLeft",
 		FPS = true,
 		Ping = true,
@@ -16709,7 +16765,7 @@ LV.Overlays = (function()
 			return
 		end
 		local f = Instance.new("Frame")
-		f.Name = "ElGatoWatermark"
+		f.Name = "DriftWatermark"
 		local anchor, pos = Corner(wmCfg.Position)
 		f.AnchorPoint = anchor
 		f.Position = pos
@@ -16753,7 +16809,7 @@ LV.Overlays = (function()
 	end
 
 	local function WatermarkText(): string
-		local parts = { tostring(wmCfg.Text or "ElGatoUI") }
+		local parts = { tostring(wmCfg.Text or "DriftUI") }
 		if wmCfg.FPS ~= false then
 			table.insert(parts, string.format("%d fps", fps))
 		end
@@ -16791,7 +16847,7 @@ LV.Overlays = (function()
 			return
 		end
 		local f = Instance.new("Frame")
-		f.Name = "ElGatoKeybindList"
+		f.Name = "DriftKeybindList"
 		local anchor, pos = Corner(klCfg.Position)
 		-- below the watermark when both sit in the same corner
 		f.AnchorPoint = anchor
@@ -17412,7 +17468,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		local Callback = type(CardConfig.Callback) == "function" and CardConfig.Callback or function(_success, _err) end
 
 		-- link of one of the 4 hubs (Rscripts / ScriptBlox / HaxHell / Roblox Scripts) found in Url, Link, PageUrl or Script
-		local SM = ElGatoLib._ScriptMeta
+		local SM = DriftLib._ScriptMeta
 		local hubLink = nil
 		if SM and CardConfig.AutoInfo ~= false then
 			hubLink = SM.Detect(CardConfig.Url, CardConfig.Link, CardConfig.PageUrl, scriptInput)
@@ -18030,7 +18086,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 							task.spawn(function()
 								local okRun, runErr = pcall(fn)
 								if not okRun then
-									warn("[ElGatoUI] Script error: " .. tostring(runErr))
+									warn("[DriftUI] Script error: " .. tostring(runErr))
 									if settled then
 										reported += 1
 										ReportError(runErr)
@@ -18054,7 +18110,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 				if success then
 					SetState("ok", "Executed")
 				else
-					warn("[ElGatoUI] Script card: " .. tostring(errMsg))
+					warn("[DriftUI] Script card: " .. tostring(errMsg))
 					ReportError(errMsg)
 					SetState("fail", "Failed")
 				end
@@ -20591,7 +20647,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 	TabPage.Parent = LV.PagesContainer
 	if isFirst then
 		-- the initial tab animates its elements as soon as it finishes building
-		TabPage:SetAttribute("ElGatoEntrancePending", true)
+		TabPage:SetAttribute("DriftEntrancePending", true)
 	end
 
 	local PageList = Instance.new("UIListLayout")
@@ -21082,7 +21138,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 						-- the library's own theme ("Default") is the base theme: choosing it means "no default theme"
 						local newKey: string? = preset.Data and preset.Key or nil
 						local function Apply()
-							LV.SaveDefaultThemeMeta("elgato theme", newKey)
+							LV.SaveDefaultThemeMeta("drift theme", newKey)
 							LV.RefreshPresetOptions()
 							if LV.RefreshThemeDropdownHook then
 								LV.RefreshThemeDropdownHook()
@@ -21093,7 +21149,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 								Duration = 3,
 							})
 						end
-						LV.ConfirmReplaceDefaultTheme(LV.IsCurrentDefault("elgato theme", newKey), Apply)
+						LV.ConfirmReplaceDefaultTheme(LV.IsCurrentDefault("drift theme", newKey), Apply)
 					end,
 				})
 
@@ -21125,7 +21181,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 				_IsSystemDropdown = true,
 				Callback = function(chosen)
 					-- nil = the option was deselected
-					selectedThemeName = (chosen ~= nil) and LV.SanitizeFileName(chosen, "elgato theme") or nil
+					selectedThemeName = (chosen ~= nil) and LV.SanitizeFileName(chosen, "drift theme") or nil
 				end,
 			})
 
@@ -21135,7 +21191,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 					selectedThemeName = nil
 				end
 				if focusName and focusName ~= "" then
-					selectedThemeName = LV.SanitizeFileName(focusName, "elgato theme")
+					selectedThemeName = LV.SanitizeFileName(focusName, "drift theme")
 				end
 				themeDropdown.SetOptions(
 					WindowFunctions._ThemeOptions(),
@@ -21157,8 +21213,8 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 					})
 					return
 				end
-				local cleanT = LV.SanitizeFileName(newThemeBox.GetValue(), "elgato theme")
-				if string.lower(cleanT) == "elgato theme" then
+				local cleanT = LV.SanitizeFileName(newThemeBox.GetValue(), "drift theme")
+				if string.lower(cleanT) == "drift theme" then
 					WindowFunctions:Notify({
 						Title = Tr("ErrorSaveConfig"),
 						Content = Tr("BaseThemeNoOverwrite"),
@@ -21192,8 +21248,8 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 						})
 						return
 					end
-					local cleanT = LV.SanitizeFileName(selectedThemeName, "elgato theme")
-					if cleanT == "elgato theme" then
+					local cleanT = LV.SanitizeFileName(selectedThemeName, "drift theme")
+					if cleanT == "drift theme" then
 						WindowFunctions:Notify({
 							Title = Tr("ThemeSaved"),
 							Content = Tr("BaseThemeNoOverwrite"),
@@ -21235,8 +21291,8 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 						})
 						return
 					end
-					local cleanT = LV.SanitizeFileName(selectedThemeName, "elgato theme")
-					if cleanT == "elgato theme" then
+					local cleanT = LV.SanitizeFileName(selectedThemeName, "drift theme")
+					if cleanT == "drift theme" then
 						LV.ResetThemeToDefault()
 						WindowFunctions:Notify({
 							Title = Tr("ThemeApplied"),
@@ -21268,8 +21324,8 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 						})
 						return
 					end
-					local cleanT = LV.SanitizeFileName(selectedThemeName, "elgato theme")
-					if cleanT == "elgato theme" then
+					local cleanT = LV.SanitizeFileName(selectedThemeName, "drift theme")
+					if cleanT == "drift theme" then
 						WindowFunctions:Notify({
 							Title = Tr("ErrorDeleteConfig"),
 							Content = Tr("BaseThemeNoDelete"),
@@ -21282,9 +21338,9 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 						if ok then
 							-- if it was the default theme, go back to the base theme
 							if LV.currentDefaultThemeName == cleanT then
-								LV.currentDefaultThemeName = "elgato theme"
+								LV.currentDefaultThemeName = "drift theme"
 								SaveJsonFile(LV.GetThemesRootPath(), LV.GetDefaultThemeMetaPath(), {
-									DefaultTheme = "elgato theme",
+									DefaultTheme = "drift theme",
 									Executor = LV.ExecutorInfo.RawName,
 								})
 							end
@@ -21318,9 +21374,9 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 						})
 						return
 					end
-					local cleanT = LV.SanitizeFileName(selectedThemeName, "elgato theme")
+					local cleanT = LV.SanitizeFileName(selectedThemeName, "drift theme")
 					local function Apply()
-						if cleanT ~= "elgato theme" then
+						if cleanT ~= "drift theme" then
 							local _, tFile = LV.GetThemeFilePath(cleanT)
 							SaveJsonFile(LV.GetThemesRootPath(), tFile, LV.SerializeCurrentTheme())
 						end
@@ -21354,7 +21410,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 					end
 					local defName = LV.currentDefaultPresetKey and Tr(LV.currentDefaultPresetKey) or LV.currentDefaultThemeName
 					LV.ConfirmAction("reset", Tr("ConfirmResetDefaultTheme", defName), function()
-						LV.SaveDefaultThemeMeta("elgato theme", nil)
+						LV.SaveDefaultThemeMeta("drift theme", nil)
 						-- the dropdowns stop showing "(default)" next to that theme
 						RefreshThemeDropdown(nil)
 						if LV.RefreshPresetOptions then
@@ -22191,7 +22247,7 @@ function WindowFunctions:CreateTabSection(SecConfig: any)
 			local entries = {}
 			for key, v in pairs(specs) do
 				if type(v) == "table" then
-					if v.__ElGatoTabSpec then
+					if v.__DriftTabSpec then
 						entries[#entries + 1] = { key = key, cfg = v.Config, order = v.Order }
 					else
 						entries[#entries + 1] = { key = key, cfg = v, order = 1e9 + (type(key) == "number" and key or 0) }
@@ -22226,4 +22282,4 @@ return WindowFunctions
 
 end
 
-return ElGatoLib
+return DriftLib
